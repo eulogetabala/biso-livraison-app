@@ -84,6 +84,10 @@ query SearchMenuItems($page: Int = 1, $limit: Int = 50, $input: SearchMenuItemsI
         iconLib
         tint
         iconColor
+        sortOrder
+        isActive
+        createdAt
+        updatedAt
       }
       restaurantId
       supplements {
@@ -92,6 +96,9 @@ query SearchMenuItems($page: Int = 1, $limit: Int = 50, $input: SearchMenuItemsI
         price
         isAvailable
         sortOrder
+        menuItemId
+        createdAt
+        updatedAt
       }
       createdAt
       updatedAt
@@ -128,6 +135,10 @@ query MenuItemsByRestaurant($restaurantId: ID!, $page: Int = 1, $limit: Int = 50
         iconLib
         tint
         iconColor
+        sortOrder
+        isActive
+        createdAt
+        updatedAt
       }
       restaurantId
       supplements {
@@ -136,6 +147,9 @@ query MenuItemsByRestaurant($restaurantId: ID!, $page: Int = 1, $limit: Int = 50
         price
         isAvailable
         sortOrder
+        menuItemId
+        createdAt
+        updatedAt
       }
       createdAt
       updatedAt

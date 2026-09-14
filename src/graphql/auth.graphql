@@ -9,6 +9,8 @@ mutation Login($input: LoginInput!) {
       phone
       role
       avatarUrl
+      isBlocked
+      phoneVerified
       createdAt
       updatedAt
     }
@@ -71,5 +73,7 @@ query Me {
     phone
     role
     avatarUrl
+    isBlocked
+    phoneVerified
   }
 }

@@ -32,10 +32,17 @@
         {
           "color": "#FE6400"
         }
+      ],
+      [
+        "react-native-maps",
+        {
+          "androidGoogleMapsApiKey": "REMPLACER_PAR_CLE_GOOGLE_MAPS_ANDROID"
+        }
       ]
     ],
     "ios": {
       "supportsTablet": true,
+      "buildNumber": "1",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Biso Livraison utilise votre position pour calculer la distance et les frais de livraison, et trouver les restaurants et livreurs près de vous.",
         "UIBackgroundModes": [
@@ -45,6 +52,8 @@
       "bundleIdentifier": "com.helloim.biso-livraison"
     },
     "android": {
+      "package": "com.helloim.bisolivraison",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#002774",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -60,6 +69,12 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "d3f972fd-1c96-4e7c-ac5e-54e3b8b8a3f9"
+      }
+    },
+    "owner": "helloim"
   }
 }

@@ -18,6 +18,9 @@ export function menuItemFromProduct(product: CatalogProduct): MenuItemModel {
     kind: 'SIMPLE_PRODUCT',
     restaurantId: null,
     restaurant: null,
+    isFeatured: false,
+    sortOrder: 0,
+    supplements: [],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };

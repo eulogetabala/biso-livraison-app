@@ -13,7 +13,7 @@ export type LoginMutationVariables = Exact<{
 }>;
 
 
-export type LoginMutation = { login: { accessToken: string, user: { id: string, email: string | null, firstName: string, lastName: string, phone: string, role: Types.UserRole, avatarUrl: string | null, createdAt: string, updatedAt: string } } };
+export type LoginMutation = { login: { accessToken: string, user: { id: string, email: string | null, firstName: string, lastName: string, phone: string, role: Types.UserRole, avatarUrl: string | null, isBlocked: boolean, phoneVerified: boolean, createdAt: string, updatedAt: string } } };
 
 export type RegisterMutationVariables = Exact<{
   input: Types.CreateUserInput;
@@ -58,7 +58,7 @@ export type DeleteMyAccountMutation = { deleteMyAccount: { id: string } };
 export type MeQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type MeQuery = { me: { id: string, email: string | null, firstName: string, lastName: string, phone: string, role: Types.UserRole, avatarUrl: string | null } };
+export type MeQuery = { me: { id: string, email: string | null, firstName: string, lastName: string, phone: string, role: Types.UserRole, avatarUrl: string | null, isBlocked: boolean, phoneVerified: boolean } };
 
 export type ActiveHomeBannersQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -211,7 +211,7 @@ export type SearchMenuItemsQueryVariables = Exact<{
 }>;
 
 
-export type SearchMenuItemsQuery = { searchMenuItems: { items: Array<{ id: string, name: string, description: string | null, price: number, category: Types.MenuItemCategory, imageUrl: string | null, isAvailable: boolean, seller: string | null, badge: string | null, isFeatured: boolean, sortOrder: number, kind: Types.MenuItemKind, marketCategoryId: string | null, restaurantId: string | null, createdAt: string, updatedAt: string, marketCategory: { id: string, label: string, subtitle: string | null, imageUrl: string | null, icon: string, iconLib: string, tint: string, iconColor: string } | null, supplements: Array<{ id: string, name: string, price: number, isAvailable: boolean, sortOrder: number }> }>, pageInfo: { totalItems: number, totalPages: number } } };
+export type SearchMenuItemsQuery = { searchMenuItems: { items: Array<{ id: string, name: string, description: string | null, price: number, category: Types.MenuItemCategory, imageUrl: string | null, isAvailable: boolean, seller: string | null, badge: string | null, isFeatured: boolean, sortOrder: number, kind: Types.MenuItemKind, marketCategoryId: string | null, restaurantId: string | null, createdAt: string, updatedAt: string, marketCategory: { id: string, label: string, subtitle: string | null, imageUrl: string | null, icon: string, iconLib: string, tint: string, iconColor: string, sortOrder: number, isActive: boolean, createdAt: string, updatedAt: string } | null, supplements: Array<{ id: string, name: string, price: number, isAvailable: boolean, sortOrder: number, menuItemId: string, createdAt: string, updatedAt: string }> }>, pageInfo: { totalItems: number, totalPages: number } } };
 
 export type MenuItemsByRestaurantQueryVariables = Exact<{
   restaurantId: string | number;
@@ -220,7 +220,7 @@ export type MenuItemsByRestaurantQueryVariables = Exact<{
 }>;
 
 
-export type MenuItemsByRestaurantQuery = { menuItemsByRestaurant: { items: Array<{ id: string, name: string, description: string | null, price: number, category: Types.MenuItemCategory, imageUrl: string | null, isAvailable: boolean, seller: string | null, badge: string | null, isFeatured: boolean, sortOrder: number, kind: Types.MenuItemKind, marketCategoryId: string | null, restaurantId: string | null, createdAt: string, updatedAt: string, marketCategory: { id: string, label: string, subtitle: string | null, imageUrl: string | null, icon: string, iconLib: string, tint: string, iconColor: string } | null, supplements: Array<{ id: string, name: string, price: number, isAvailable: boolean, sortOrder: number }> }>, pageInfo: { totalItems: number, totalPages: number } } };
+export type MenuItemsByRestaurantQuery = { menuItemsByRestaurant: { items: Array<{ id: string, name: string, description: string | null, price: number, category: Types.MenuItemCategory, imageUrl: string | null, isAvailable: boolean, seller: string | null, badge: string | null, isFeatured: boolean, sortOrder: number, kind: Types.MenuItemKind, marketCategoryId: string | null, restaurantId: string | null, createdAt: string, updatedAt: string, marketCategory: { id: string, label: string, subtitle: string | null, imageUrl: string | null, icon: string, iconLib: string, tint: string, iconColor: string, sortOrder: number, isActive: boolean, createdAt: string, updatedAt: string } | null, supplements: Array<{ id: string, name: string, price: number, isAvailable: boolean, sortOrder: number, menuItemId: string, createdAt: string, updatedAt: string }> }>, pageInfo: { totalItems: number, totalPages: number } } };
 
 export type TrackingByDeliveryQueryVariables = Exact<{
   deliveryId: string | number;
@@ -249,6 +249,8 @@ export const LoginDocument = gql`
       phone
       role
       avatarUrl
+      isBlocked
+      phoneVerified
       createdAt
       updatedAt
     }
@@ -499,6 +501,8 @@ export const MeDocument = gql`
     phone
     role
     avatarUrl
+    isBlocked
+    phoneVerified
   }
 }
     `;
@@ -1693,6 +1697,10 @@ export const SearchMenuItemsDocument = gql`
         iconLib
         tint
         iconColor
+        sortOrder
+        isActive
+        createdAt
+        updatedAt
       }
       restaurantId
       supplements {
@@ -1701,6 +1709,9 @@ export const SearchMenuItemsDocument = gql`
         price
         isAvailable
         sortOrder
+        menuItemId
+        createdAt
+        updatedAt
       }
       createdAt
       updatedAt
@@ -1776,6 +1787,10 @@ export const MenuItemsByRestaurantDocument = gql`
         iconLib
         tint
         iconColor
+        sortOrder
+        isActive
+        createdAt
+        updatedAt
       }
       restaurantId
       supplements {
@@ -1784,6 +1799,9 @@ export const MenuItemsByRestaurantDocument = gql`
         price
         isAvailable
         sortOrder
+        menuItemId
+        createdAt
+        updatedAt
       }
       createdAt
       updatedAt

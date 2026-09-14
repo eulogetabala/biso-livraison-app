@@ -115,7 +115,6 @@ export default function OtpScreen({ navigation, route }: Props) {
               lastName,
               phone,
               password,
-              phoneVerified: true,
             },
           },
         });

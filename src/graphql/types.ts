@@ -200,6 +200,7 @@ export type CuisineTypeConfigModel = {
   __typename?: 'CuisineTypeConfigModel';
   createdAt: Scalars['DateTime']['output'];
   emoji?: Maybe<Scalars['String']['output']>;
+  iconUrl?: Maybe<Scalars['String']['output']>;
   id: Scalars['ID']['output'];
   isActive: Scalars['Boolean']['output'];
   label: Scalars['String']['output'];
@@ -1390,6 +1391,7 @@ export type UpdateReviewInput = {
 
 export type UpsertCuisineTypeInput = {
   emoji?: InputMaybe<Scalars['String']['input']>;
+  iconUrl?: InputMaybe<Scalars['String']['input']>;
   id?: InputMaybe<Scalars['ID']['input']>;
   isActive?: InputMaybe<Scalars['Boolean']['input']>;
   label: Scalars['String']['input'];

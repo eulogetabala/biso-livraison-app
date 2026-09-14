@@ -50,3 +50,15 @@ src/
 - Panier + commande avec paiement à la livraison
 - Suivi de commande (timeline de statut) + annulation
 - Profil utilisateur
+
+## Builds (Android / iOS)
+
+Les builds de production passent par **EAS** :
+
+```bash
+npm run build:apk   # APK de test (distribution interne)
+npm run build:aab   # App Bundle pour le Play Store
+```
+
+Voir **[docs/build-eas.md](docs/build-eas.md)** pour la configuration initiale,
+la clé Google Maps et la sauvegarde du keystore.
