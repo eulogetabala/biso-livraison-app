@@ -1,6 +1,7 @@
 {
   "cli": {
-    "appVersionSource": "remote"
+    "appVersionSource": "remote",
+    "promptToConfigurePushNotifications": false
   },
   "build": {
     "preview": {
@@ -25,6 +26,18 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "draft",
+        "changesNotSentForReview": true
+      },
+      "ios": {
+        "language": "fr-FR",
+        "ascApiKeyPath": "./credentials/AuthKey_QPVN6HL965.p8",
+        "ascApiKeyIssuerId": "bcfc7865-be78-4ecc-96a4-105545e81432",
+        "ascApiKeyId": "QPVN6HL965"
+      }
+    }
   }
 }

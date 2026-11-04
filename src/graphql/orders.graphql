@@ -49,6 +49,15 @@ query MyOrders($page: Int = 1, $limit: Int = 10) {
         name
         imageUrl
       }
+      items {
+        quantity
+        unitPrice
+        menuItem {
+          id
+          name
+          imageUrl
+        }
+      }
       payment {
         method
         status

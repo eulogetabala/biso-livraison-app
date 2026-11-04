@@ -157,7 +157,7 @@ export type MyOrdersQueryVariables = Exact<{
 }>;
 
 
-export type MyOrdersQuery = { myOrders: { items: Array<{ id: string, status: Types.OrderStatus, total: number, deliveryFee: number, grandTotal: number, deliveryAddress: string, deliveryCity: string, createdAt: string, restaurant: { id: string, name: string, imageUrl: string | null } | null, payment: { method: Types.PaymentMethod, status: Types.PaymentStatus } | null, delivery: { id: string, status: Types.DeliveryStatus, driver: { id: string, firstName: string, lastName: string, phone: string } | null } | null }>, pageInfo: { totalItems: number, totalPages: number, currentPage: number, hasNextPage: boolean } } };
+export type MyOrdersQuery = { myOrders: { items: Array<{ id: string, status: Types.OrderStatus, total: number, deliveryFee: number, grandTotal: number, deliveryAddress: string, deliveryCity: string, createdAt: string, restaurant: { id: string, name: string, imageUrl: string | null } | null, items: Array<{ quantity: number, unitPrice: number, menuItem: { id: string, name: string, imageUrl: string | null } | null }>, payment: { method: Types.PaymentMethod, status: Types.PaymentStatus } | null, delivery: { id: string, status: Types.DeliveryStatus, driver: { id: string, firstName: string, lastName: string, phone: string } | null } | null }>, pageInfo: { totalItems: number, totalPages: number, currentPage: number, hasNextPage: boolean } } };
 
 export type OrderQueryVariables = Exact<{
   id: string | number;
@@ -1257,6 +1257,15 @@ export const MyOrdersDocument = gql`
         id
         name
         imageUrl
+      }
+      items {
+        quantity
+        unitPrice
+        menuItem {
+          id
+          name
+          imageUrl
+        }
       }
       payment {
         method

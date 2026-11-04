@@ -225,7 +225,7 @@ export default function OnboardingScreen({ navigation }: Props) {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+      <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
 
       {CIRCLE_CONFIGS.map((cfg, i) => (
         <FloatingCircle key={i} {...cfg} />
@@ -303,7 +303,7 @@ const styles = StyleSheet.create({
   progressBarTrack: {
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.3)',
+    backgroundColor: 'rgba(8,26,75,0.12)',
     overflow: 'hidden',
   },
   progressBarFill: {
@@ -319,7 +319,7 @@ const styles = StyleSheet.create({
   },
   skipText: {
     fontSize: 15,
-    color: '#ffffff',
+    color: colors.secondary,
     fontFamily: fonts.titleSemiBold,
   },
   slide: {
@@ -329,6 +329,12 @@ const styles = StyleSheet.create({
   imageContainer: {
     flex: 0.65,
     overflow: 'hidden',
+    marginHorizontal: spacing.lg,
+    marginTop: 92,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    borderBottomLeftRadius: radius.xl,
+    borderBottomRightRadius: radius.xl,
   },
   heroImage: {
     width: '100%',
@@ -337,12 +343,16 @@ const styles = StyleSheet.create({
   imageGradient: {
     ...StyleSheet.absoluteFill,
     top: '50%',
+    borderBottomLeftRadius: radius.xl,
+    borderBottomRightRadius: radius.xl,
   },
   textContainer: {
     flex: 0.35,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xl,
+    // Réserve la place du bouton "Continuer" pour que le paragraphe ne passe pas dessous
+    paddingBottom: 120,
   },
   slideTitle: {
     fontSize: 22,

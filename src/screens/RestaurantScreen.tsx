@@ -53,6 +53,7 @@ const MENU_GROUPS: { key: string; label: string; icon: string; categories: MenuI
   { key: 'repas', label: 'Repas', icon: 'restaurant-outline', categories: ['MAIN_COURSE'] },
   { key: 'dejeuner', label: 'Déjeuner', icon: 'sunny-outline', categories: ['LUNCH'] },
   { key: 'entrees', label: 'Entrées', icon: 'leaf-outline', categories: ['APPETIZER'] },
+  { key: 'accompagnements', label: 'Accompagnements', icon: 'restaurant-outline', categories: ['SIDE'] },
   { key: 'boissons', label: 'Boissons', icon: 'wine-outline', categories: ['DRINK'] },
   { key: 'desserts', label: 'Desserts', icon: 'ice-cream-outline', categories: ['DESSERT'] },
   { key: 'fruits', label: 'Fruits', icon: 'nutrition-outline', categories: ['FRUIT'] },
@@ -146,12 +147,7 @@ export default function RestaurantScreen({ navigation, route }: Props) {
   );
 
   const showSupplements =
-    selectedItem != null &&
-    selectedItem.category !== 'DRINK' &&
-    selectedItem.category !== 'DESSERT' &&
-    selectedItem.category !== 'FRUIT' &&
-    selectedItem.category !== 'SNACK' &&
-    selectedSupplements.length > 0;
+    selectedItem != null && selectedSupplements.length > 0;
 
   const handleModalAdd = useCallback(
     (quantity: number, supplements: CartSupplement[]) => {

@@ -18,6 +18,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCreateOrderMutation, useRestaurantQuery } from '../graphql/operations';
 import type { PaymentMethod } from '../graphql/types';
 import { assetUrl } from '../lib/api';
+import { getGraphqlErrorMessage, isUnauthorizedError } from '../lib/graphql-errors';
+import { useAuth } from '../lib/auth';
 import { useCart, lineUnitPrice } from '../lib/cart';
 import { colors, radius, spacing, fonts, shadows } from '../theme';
 import { EmptyState, formatPrice } from '../components/ui';
@@ -31,6 +33,37 @@ import type { RootStackParamList } from '../navigation/types';
 type Props = NativeStackScreenProps<RootStackParamList, 'Checkout'>;
 
 type CheckoutStep = 'address' | 'payment';
+
+/**
+ * Traduit les erreurs métier renvoyées par l'API en message actionnable.
+ * On n'écrase plus le message d'origine : il est affiché tel quel si on ne
+ * sait pas le traduire, pour ne plus masquer la vraie cause.
+ */
+function orderErrorMessage(error: unknown): string {
+  const raw = getGraphqlErrorMessage(error, '');
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('currently closed')) {
+    return 'Ce restaurant est actuellement fermé. Réessayez plus tard.';
+  }
+  if (lower.includes('restaurant') && lower.includes('not found')) {
+    return 'Ce restaurant n\u2019est plus disponible.';
+  }
+  if (lower.includes('do not exist')) {
+    return 'Certains articles de votre panier ne sont plus au catalogue. Retirez-les puis réessayez.';
+  }
+  if (lower.includes('do not belong') || lower.includes('cannot mix')) {
+    return 'Votre panier contient des articles de sources différentes. Videz-le puis recommencez.';
+  }
+  if (lower.startsWith('item(s) unavailable')) {
+    const names = raw.split(':').slice(1).join(':').trim();
+    return names
+      ? `Article(s) indisponible(s) : ${names}`
+      : 'Un ou plusieurs articles ne sont plus disponibles.';
+  }
+  if (raw) return raw;
+  return 'Impossible de créer la commande. Vérifiez votre connexion et réessayez.';
+}
 
 const STEPS = [
   { label: 'Panier', icon: 'cart' as const },
@@ -208,6 +241,7 @@ function AnimatedPrice({ value }: { value: number }) {
 
 export default function CheckoutScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
+  const { logout } = useAuth();
   const { cart, subtotal, clear } = useCart();
   const [step, setStep] = useState<CheckoutStep>('address');
   const [address, setAddress] = useState('');
@@ -274,11 +308,13 @@ export default function CheckoutScreen({ navigation }: Props) {
       clear();
       navigation.navigate('OrderDetail', { id: data.createOrder.id, confirmation: true });
     } catch (e) {
-      const message =
-        e instanceof Error && e.message.toLowerCase().includes('restaurant')
-          ? 'Ce restaurant n\u2019est plus disponible.'
-          : 'Impossible de créer la commande. Vérifiez votre connexion et réessayez.';
-      setError(message);
+      if (isUnauthorizedError(e)) {
+        await logout();
+        setError('Votre session a expiré. Reconnectez-vous pour valider la commande.');
+        navigation.navigate('Login');
+        return;
+      }
+      setError(orderErrorMessage(e));
     }
   };
 

@@ -66,11 +66,13 @@ const STEP_LABELS: Record<Step, string> = {
   4: 'Destinataire',
 };
 
-export default function ParcelScreen({ navigation }: Props) {
+export default function ParcelScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
-  const [step, setStep] = useState<Step>(1);
-  const [destination, setDestination] = useState<Destination | null>(null);
+  const [step, setStep] = useState<Step>(route.params?.destination ? 2 : 1);
+  const [destination, setDestination] = useState<Destination | null>(
+    route.params?.destination ?? null,
+  );
   const [myPosition, setMyPosition] = useState<string>('Brazzaville');
   const [locating, setLocating] = useState(false);
 
@@ -102,6 +104,15 @@ export default function ParcelScreen({ navigation }: Props) {
     transition();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Destination choisie depuis l'accueil : on préselectionne et on saute l'étape 1.
+  const requestedDestination = route.params?.destination;
+  useEffect(() => {
+    if (!requestedDestination) return;
+    setDestination(requestedDestination);
+    setStep((current) => (current > 1 ? current : 2));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedDestination]);
 
   const transition = () => {
     fadeAnim.setValue(0);

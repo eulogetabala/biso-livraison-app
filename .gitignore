@@ -18,6 +18,12 @@ expo-env.d.ts
 *.key
 *.mobileprovision
 
+# Store credentials (ne jamais committer)
+credentials/
+*service-account*.json
+google-play-*.json
+AuthKey_*.p8
+
 # Metro
 .metro-health-check*
 

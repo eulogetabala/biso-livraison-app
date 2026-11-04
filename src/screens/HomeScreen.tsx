@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Dimensions,
+  Easing,
   FlatList,
   Image,
   Pressable,
@@ -10,6 +11,8 @@ import {
   StyleSheet,
   Text,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -27,6 +30,7 @@ import type { MenuItemModel } from '../graphql/types';
 import { assetUrl } from '../lib/api';
 import { useCart } from '../lib/cart';
 import { useAuth } from '../lib/auth';
+import { useFavorites } from '../lib/favorites';
 import { useNotifications } from '../lib/notifications';
 import { restaurantDistanceKm } from '../lib/geo-data';
 import { useUserLocation } from '../lib/user-location';
@@ -52,9 +56,16 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const HERO_CARD_WIDTH = SCREEN_WIDTH - spacing.lg * 2;
-const HERO_SNAP = HERO_CARD_WIDTH + spacing.md;
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+/** Hero plein écran : la carte occupe toute la largeur du téléphone. */
+const HERO_SIDE = 0;
+const HERO_SNAP = SCREEN_WIDTH;
+// Hauteurs partagées pour que toutes les cartes restaurant soient identiques.
+const RESTAURANT_IMAGE_HEIGHT = 190;
+const RESTAURANT_BODY_HEIGHT = 116;
+const RESTAURANT_CARD_HEIGHT = RESTAURANT_IMAGE_HEIGHT + RESTAURANT_BODY_HEIGHT;
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 type HeroSlide = {
   id: string;
@@ -82,6 +93,313 @@ function SkeletonCard({ height = 240 }: { height?: number }) {
   );
 }
 
+/**
+ * Zone pressable avec un léger effet ressort (feedback tactile visuel).
+ */
+type TappableProps = React.ComponentProps<typeof Pressable> & { scaleTo?: number };
+
+function Tappable({ scaleTo = 0.96, style, children, onPressIn, onPressOut, ...rest }: TappableProps) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  return (
+    <AnimatedPressable
+      {...rest}
+      style={[style as StyleProp<ViewStyle>, { transform: [{ scale }] }]}
+      onPressIn={(event) => {
+        Animated.spring(scale, {
+          toValue: scaleTo,
+          useNativeDriver: true,
+          speed: 50,
+          bounciness: 0,
+        }).start();
+        onPressIn?.(event);
+      }}
+      onPressOut={(event) => {
+        Animated.spring(scale, {
+          toValue: 1,
+          useNativeDriver: true,
+          speed: 22,
+          bounciness: 12,
+        }).start();
+        onPressOut?.(event);
+      }}
+    >
+      {children}
+    </AnimatedPressable>
+  );
+}
+
+/**
+ * Révèle son contenu (fondu + montée) dès qu'il entre dans le viewport.
+ * Peut exposer sa progression `0 → 1` pour animer ses enfants en cascade.
+ */
+type RevealVariant = 'up' | 'zoom' | 'left' | 'right';
+
+type RevealProps = {
+  scrollY: Animated.Value;
+  delay?: number;
+  distance?: number;
+  variant?: RevealVariant;
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode | ((progress: Animated.Value) => React.ReactNode);
+};
+
+function Reveal({ scrollY, delay = 0, distance = 34, variant = 'up', style, children }: RevealProps) {
+  const fade = useRef(new Animated.Value(0)).current;
+  const move = useRef(new Animated.Value(0)).current;
+  const stagger = useRef(new Animated.Value(0)).current;
+  const topRef = useRef<number | null>(null);
+  const scrollValueRef = useRef(0);
+  const startedRef = useRef(false);
+
+  const tryStart = useCallback(() => {
+    if (startedRef.current || topRef.current == null) return;
+    if (scrollValueRef.current + SCREEN_HEIGHT * 0.92 < topRef.current) return;
+    startedRef.current = true;
+    Animated.parallel([
+      Animated.timing(fade, {
+        toValue: 1,
+        duration: 420,
+        delay,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.spring(move, {
+        toValue: 1,
+        delay,
+        friction: 11,
+        tension: 95,
+        useNativeDriver: true,
+      }),
+      Animated.timing(stagger, {
+        toValue: 1,
+        duration: 980,
+        delay,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [fade, move, stagger, delay]);
+
+  useEffect(() => {
+    const id = scrollY.addListener(({ value }) => {
+      scrollValueRef.current = value;
+      tryStart();
+    });
+    return () => scrollY.removeListener(id);
+  }, [scrollY, tryStart]);
+
+  const translateY = move.interpolate({ inputRange: [0, 1], outputRange: [distance, 0] });
+  const translateX = move.interpolate({
+    inputRange: [0, 1],
+    outputRange: [variant === 'right' ? -distance : distance, 0],
+  });
+  const settleScale = move.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1] });
+  const zoomScale = move.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] });
+
+  const transform: any[] =
+    variant === 'zoom'
+      ? [{ scale: zoomScale }]
+      : variant === 'up'
+        ? [{ translateY }, { scale: settleScale }]
+        : [{ translateX }, { scale: settleScale }];
+
+  return (
+    <Animated.View
+      onLayout={(event) => {
+        topRef.current = event.nativeEvent.layout.y;
+        tryStart();
+      }}
+      style={[style, { opacity: fade, transform }]}
+    >
+      {typeof children === 'function' ? children(stagger) : children}
+    </Animated.View>
+  );
+}
+
+/**
+ * Petit pop en cascade : chaque enfant démarre un peu après le précédent,
+ * calé sur la progression du `Reveal` parent.
+ */
+function PopIn({
+  progress,
+  index,
+  children,
+}: {
+  progress: Animated.Value;
+  index: number;
+  children: React.ReactNode;
+}) {
+  const start = Math.min(0.05 + index * 0.075, 0.62);
+  const peak = Math.min(start + 0.24, 0.92);
+  const opacity = progress.interpolate({
+    inputRange: [start, peak],
+    outputRange: [0, 1],
+    extrapolate: 'clamp',
+  });
+  const translateY = progress.interpolate({
+    inputRange: [start, peak],
+    outputRange: [26, 0],
+    extrapolate: 'clamp',
+  });
+  // Léger dépassement (1.05) puis retour à 1 : effet de rebond en cascade.
+  const scale = progress.interpolate({
+    inputRange: [start, peak, 1],
+    outputRange: [0.8, 1.05, 1],
+    extrapolate: 'clamp',
+  });
+
+  return <Animated.View style={{ opacity, transform: [{ translateY }, { scale }] }}>{children}</Animated.View>;
+}
+
+/** Pulsation douce en boucle (pin de localisation, badges, etc.). */
+function Pulse({
+  children,
+  scaleTo = 1.25,
+  duration = 850,
+}: {
+  children: React.ReactNode;
+  scaleTo?: number;
+  duration?: number;
+}) {
+  const value = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(value, {
+          toValue: scaleTo,
+          duration,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(value, {
+          toValue: 1,
+          duration,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [value, scaleTo, duration]);
+
+  return <Animated.View style={{ transform: [{ scale: value }] }}>{children}</Animated.View>;
+}
+
+/** Petit rebond quand une valeur augmente (badge panier / notifications). */
+function useBadgePop(trigger: number) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const previous = useRef(trigger);
+
+  useEffect(() => {
+    if (trigger === previous.current) return;
+    previous.current = trigger;
+    scale.setValue(1);
+    if (trigger === 0) return;
+    Animated.sequence([
+      Animated.spring(scale, { toValue: 1.5, useNativeDriver: true, speed: 60, bounciness: 0 }),
+      Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 14 }),
+    ]).start();
+  }, [trigger, scale]);
+
+  return scale;
+}
+
+/** Carte hero avec zoom lent (Ken Burns) pour donner de la vie au slider. */
+function HeroCard({ slide, onPress }: { slide: HeroSlide; onPress: () => void }) {
+  const zoom = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(zoom, {
+          toValue: 1,
+          duration: 9000,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(zoom, {
+          toValue: 0,
+          duration: 9000,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [zoom]);
+
+  const scale = zoom.interpolate({ inputRange: [0, 1], outputRange: [1, 1.1] });
+
+  // Entrée en cascade du contenu : badge → titre → sous-titre → bouton.
+  const content = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.timing(content, {
+      toValue: 1,
+      duration: 920,
+      delay: 120,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [content]);
+
+  const layer = (from: number, to: number) => ({
+    opacity: content.interpolate({ inputRange: [from, to], outputRange: [0, 1], extrapolate: 'clamp' }),
+    transform: [
+      {
+        translateY: content.interpolate({
+          inputRange: [from, to],
+          outputRange: [20, 0],
+          extrapolate: 'clamp',
+        }),
+      },
+    ],
+  });
+
+  return (
+    <Tappable style={styles.heroCard} scaleTo={0.985} onPress={onPress}>
+      <Animated.Image source={{ uri: slide.image }} style={[styles.heroImage, { transform: [{ scale }] }]} />
+      <LinearGradient
+        colors={['rgba(4,12,36,0.05)', 'rgba(6,18,52,0.45)', 'rgba(3,10,32,0.93)']}
+        locations={[0, 0.45, 1]}
+        style={styles.heroOverlay}
+      />
+      <View style={styles.heroContent}>
+        <Animated.View style={[styles.heroBadge, layer(0, 0.34)]}>
+          <Pulse scaleTo={1.9} duration={780}>
+            <View style={styles.heroBadgeDot} />
+          </Pulse>
+          <Text style={styles.heroBadgeText}>À la une</Text>
+        </Animated.View>
+        <Animated.View style={layer(0.14, 0.56)}>
+          <Text style={styles.heroTitle} numberOfLines={2}>
+            {slide.title}
+          </Text>
+        </Animated.View>
+        {slide.subtitle ? (
+          <Animated.View style={layer(0.3, 0.72)}>
+            <Text style={styles.heroSubtitle} numberOfLines={2}>
+              {slide.subtitle}
+            </Text>
+          </Animated.View>
+        ) : null}
+        <Animated.View style={[styles.heroCta, layer(0.46, 0.9)]}>
+          <Text style={styles.heroCtaText}>{slide.cta}</Text>
+          <View style={styles.heroCtaArrow}>
+            <Ionicons name="arrow-forward" size={13} color={colors.primary} />
+          </View>
+        </Animated.View>
+      </View>
+    </Tappable>
+  );
+}
+
 export default function HomeScreen({ navigation }: Props) {
   const { user } = useAuth();
   const [query, setQuery] = useState('');
@@ -91,13 +409,18 @@ export default function HomeScreen({ navigation }: Props) {
   const [activeCategory, setActiveCategory] = useState<string>('');
   const [selectedProduct, setSelectedProduct] = useState<CatalogProduct | null>(null);
   const [selectedMenuItem, setSelectedMenuItem] = useState<MenuItemModel | null>(null);
+  const [parcelMode, setParcelMode] = useState<'local' | 'intercity' | null>(null);
   const { count, total, addItem } = useCart();
+  const { isFavorite, toggleFavorite, isFavoriteRestaurant, toggleFavoriteRestaurant } = useFavorites();
   const { unreadCount } = useNotifications();
   const { coords: userCoords } = useUserLocation();
   const { marketId, deliveryFee: simpleDeliveryFee } = useMarketRestaurant();
   const heroScrollX = useRef(new Animated.Value(0)).current;
   const heroListRef = useRef<FlatList<HeroSlide> | null>(null);
   const heroIndexRef = useRef(0);
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const cartBadgeScale = useBadgePop(count);
+  const inboxBadgeScale = useBadgePop(unreadCount);
 
   const { data: bannersData, refetch: refetchBanners } = useActiveHomeBannersQuery();
   const { data: marketCategoriesData, refetch: refetchMarketCategories } = useActiveMarketCategoriesQuery();
@@ -347,6 +670,23 @@ export default function HomeScreen({ navigation }: Props) {
     [selectedMenuItem, marketId, simpleDeliveryFee, addItem],
   );
 
+  const findMenuItem = useCallback(
+    (productId: string) =>
+      [...featuredMenuItems, ...marketMenuItems].find((item) => item.id === productId) ?? null,
+    [featuredMenuItems, marketMenuItems],
+  );
+
+  const handleQuickAddProduct = useCallback(
+    (productId: string) => {
+      if (!marketId) return;
+      const menuItem = findMenuItem(productId);
+      if (!menuItem) return;
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      addItem(menuItem, marketId, 'Produits particuliers', simpleDeliveryFee, undefined, 1);
+    },
+    [marketId, findMenuItem, simpleDeliveryFee, addItem],
+  );
+
   const greetingName = user?.firstName || 'Client';
 
   return (
@@ -354,71 +694,81 @@ export default function HomeScreen({ navigation }: Props) {
       <Animated.ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        scrollEventThrottle={16}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+          useNativeDriver: false,
+        })}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.primary} />}
       >
-        <LinearGradient
-          colors={[colors.secondary, colors.secondaryDark]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.heroShell}
-        >
-          <View style={styles.heroShellGlow1} />
-          <View style={styles.heroShellGlow2} />
-
-          <View style={styles.topBar}>
-            <View style={styles.nameBlock}>
-              <Text style={styles.eyebrow}>Biso Livraison</Text>
-              <Text style={styles.welcomeText}>Bonjour, {greetingName}</Text>
-            </View>
+        <Reveal scrollY={scrollY} distance={16} style={styles.headerWrap}>
+          <View style={styles.headerTopRow}>
+            <Text style={styles.welcomeText} numberOfLines={1}>
+              Bonjour, <Text style={styles.welcomeName}>{greetingName}</Text>
+            </Text>
             <View style={styles.topActions}>
-              <Pressable
+              <Tappable
                 style={styles.topAction}
+                scaleTo={0.88}
                 onPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                   navigation.navigate('Notifications');
                 }}
                 hitSlop={8}
               >
-                <Ionicons name="notifications-outline" size={22} color="#fff" />
+                <Feather name="bell" size={18} color={colors.secondary} />
                 {unreadCount > 0 ? (
-                  <View style={styles.topActionBadge}>
+                  <Animated.View
+                    style={[styles.topActionBadge, { transform: [{ scale: inboxBadgeScale }] }]}
+                  >
                     <Text style={styles.topActionBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
-                  </View>
+                  </Animated.View>
                 ) : null}
-              </Pressable>
-              <Pressable
+              </Tappable>
+              <Tappable
                 style={styles.topAction}
+                scaleTo={0.88}
                 onPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                   navigation.navigate('Cart');
                 }}
                 hitSlop={8}
               >
-                <Ionicons name="cart-outline" size={22} color="#fff" />
+                <Ionicons name="cart-outline" size={18} color={colors.secondary} />
                 {count > 0 ? (
-                  <View style={styles.topActionBadge}>
+                  <Animated.View
+                    style={[styles.topActionBadge, { transform: [{ scale: cartBadgeScale }] }]}
+                  >
                     <Text style={styles.topActionBadgeText}>{count > 99 ? '99+' : count}</Text>
-                  </View>
+                  </Animated.View>
                 ) : null}
-              </Pressable>
+              </Tappable>
             </View>
           </View>
 
           <View style={styles.locationRow}>
-            <View style={styles.locationChip}>
-              <Ionicons name="location-outline" size={15} color={colors.primary} />
-              <Text style={styles.locationChipText}>{locationLabel}</Text>
+            <View style={styles.locationInline}>
+              <Pulse scaleTo={1.3} duration={900}>
+                <Ionicons name="location" size={12} color={colors.primary} />
+              </Pulse>
+              <Text style={styles.locationChipText} numberOfLines={1}>
+                {locationLabel}
+              </Text>
+              <Feather name="chevron-down" size={12} color={colors.textMuted} />
             </View>
-            <Pressable style={styles.locationAction} onPress={fetchLocation}>
-              <Feather name="crosshair" size={15} color="#fff" />
-            </Pressable>
           </View>
 
-          <Animated.View style={styles.searchContainer}>
-            <Ionicons name="search" size={20} color={colors.textMuted} style={styles.searchIcon} />
+          <Animated.View
+            style={[
+              styles.searchContainer,
+              { borderColor: searchBorderColor, shadowOpacity: searchShadowOpacity },
+            ]}
+          >
+            <Ionicons name="search" size={19} color={colors.textMuted} />
             <AppTextInput
               style={styles.search}
               value={query}
+              onFocus={() => handleSearchFocus(true)}
+              onBlur={() => handleSearchFocus(false)}
               onChangeText={(t) => {
                 setQuery(t);
                 refetch({
@@ -427,10 +777,24 @@ export default function HomeScreen({ navigation }: Props) {
               }}
               placeholder="Restaurant, produit, gâteau, colis..."
             />
+            {query.length > 0 ? (
+              <Tappable
+                hitSlop={8}
+                scaleTo={0.8}
+                onPress={() => {
+                  setQuery('');
+                  refetch({
+                    input: { cuisineType: cuisine === 'ALL' ? undefined : cuisine },
+                  });
+                }}
+              >
+                <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+              </Tappable>
+            ) : null}
           </Animated.View>
-        </LinearGradient>
+        </Reveal>
 
-        <View style={styles.heroSectionOuter}>
+        <Reveal scrollY={scrollY} distance={26} variant="zoom" style={styles.heroSectionOuter}>
           {heroSlides.length > 0 ? (
             <>
           <Animated.FlatList
@@ -450,29 +814,8 @@ export default function HomeScreen({ navigation }: Props) {
               heroIndexRef.current = Math.round(event.nativeEvent.contentOffset.x / HERO_SNAP);
             }}
             renderItem={({ item }) => (
-              <View style={styles.heroCard}>
-                <Image source={{ uri: item.image }} style={styles.heroImage} />
-                <LinearGradient
-                  colors={['rgba(0,0,0,0.02)', 'rgba(0,0,0,0.45)', 'rgba(0,0,0,0.92)']}
-                  locations={[0, 0.45, 1]}
-                  style={styles.heroOverlay}
-                />
-                <View style={styles.heroContent}>
-                  <Text style={styles.heroTitle} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                  <Text style={styles.heroSubtitle} numberOfLines={1}>
-                    {item.subtitle}
-                  </Text>
-                  <Pressable style={styles.heroCta} onPress={() => handleHeroCta(item)}>
-                    <Text style={styles.heroCtaText} numberOfLines={1}>
-                      {item.cta}
-                    </Text>
-                    <View style={styles.heroCtaIcon}>
-                      <Ionicons name="arrow-forward" size={13} color={colors.primary} />
-                    </View>
-                  </Pressable>
-                </View>
+              <View style={styles.heroPage}>
+                <HeroCard slide={item} onPress={() => handleHeroCta(item)} />
               </View>
             )}
           />
@@ -481,56 +824,83 @@ export default function HomeScreen({ navigation }: Props) {
             {heroSlides.map((_, index) => {
               const width = heroScrollX.interpolate({
                 inputRange: [(index - 1) * HERO_SNAP, index * HERO_SNAP, (index + 1) * HERO_SNAP],
-                outputRange: [8, 26, 8],
+                outputRange: [6, 22, 6],
                 extrapolate: 'clamp',
               });
               const opacity = heroScrollX.interpolate({
                 inputRange: [(index - 1) * HERO_SNAP, index * HERO_SNAP, (index + 1) * HERO_SNAP],
-                outputRange: [0.35, 1, 0.35],
+                outputRange: [0.25, 1, 0.25],
                 extrapolate: 'clamp',
               });
-              return <Animated.View key={index} style={[styles.heroDot, { width, opacity }]} />;
+              const backgroundColor = heroScrollX.interpolate({
+                inputRange: [(index - 1) * HERO_SNAP, index * HERO_SNAP, (index + 1) * HERO_SNAP],
+                outputRange: ['rgba(0,39,116,0.22)', colors.primary, 'rgba(0,39,116,0.22)'],
+                extrapolate: 'clamp',
+              });
+              return <Animated.View key={index} style={[styles.heroDot, { width, opacity, backgroundColor }]} />;
             })}
           </View>
             </>
           ) : null}
-        </View>
+        </Reveal>
 
-        <View style={styles.sectionBlock}>
-          <View style={styles.sectionHeadingRow}>
-            <Text style={styles.sectionTitle}>Catégories</Text>
-            <Pressable onPress={() => navigation.navigate('Categories')}>
-              <Text style={styles.sectionHint}>Voir tout</Text>
-            </Pressable>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoriesRow}>
-            {homeCategories.map((category) => {
-              const active = activeCategory === category.key;
-              return (
-                <Pressable
-                  key={category.key}
-                  style={[styles.categoryCard, active && styles.categoryCardActive]}
-                  onPress={() => handleCategoryPress(category.key)}
-                >
-                  <View style={[styles.categoryIconWrap, { backgroundColor: category.tint }]}>
-                    {category.lib === 'image' ? (
-                      <Image source={{ uri: assetUrl(category.icon) }} style={styles.categoryIconImage} />
-                    ) : category.lib === 'mci' ? (
-                      <MaterialCommunityIcons name={category.icon as any} size={22} color={category.iconColor} />
-                    ) : category.lib === 'feather' ? (
-                      <Feather name={category.icon as any} size={20} color={category.iconColor} />
-                    ) : (
-                      <Ionicons name={category.icon as any} size={20} color={category.iconColor} />
-                    )}
-                  </View>
-                  <Text style={[styles.categoryText, active && styles.categoryTextActive]}>{category.label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
+        <Reveal scrollY={scrollY} style={styles.sectionBlock}>
+          {(progress) => (
+            <>
+              <View style={styles.sectionHeadingRow}>
+                <Text style={styles.sectionTitle}>Catégories</Text>
+                <Tappable scaleTo={0.9} onPress={() => navigation.navigate('Categories')}>
+                  <Text style={styles.sectionHint}>Voir tout</Text>
+                </Tappable>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoriesRow}>
+                {homeCategories.map((category, index) => {
+                  const active = activeCategory === category.key;
+                  return (
+                    <PopIn key={category.key} progress={progress} index={index}>
+                      <Tappable
+                        style={styles.categoryCard}
+                        scaleTo={0.9}
+                        onPress={() => handleCategoryPress(category.key)}
+                      >
+                        <View style={[styles.categoryOrb, active && styles.categoryOrbActive]}>
+                          {category.lib === 'image' ? (
+                            <Image source={{ uri: assetUrl(category.icon) }} style={styles.categoryIconImage} />
+                          ) : category.lib === 'mci' ? (
+                            <MaterialCommunityIcons
+                              name={category.icon as any}
+                              size={26}
+                              color={active ? colors.primary : category.iconColor}
+                            />
+                          ) : category.lib === 'feather' ? (
+                            <Feather
+                              name={category.icon as any}
+                              size={24}
+                              color={active ? colors.primary : category.iconColor}
+                            />
+                          ) : (
+                            <Ionicons
+                              name={category.icon as any}
+                              size={24}
+                              color={active ? colors.primary : category.iconColor}
+                            />
+                          )}
+                        </View>
+                        <Text style={[styles.categoryText, active && styles.categoryTextActive]} numberOfLines={2}>
+                          {category.label}
+                        </Text>
+                      </Tappable>
+                    </PopIn>
+                  );
+                })}
+              </ScrollView>
+            </>
+          )}
+        </Reveal>
 
-        <View style={styles.sectionBlock}>
+        <Reveal scrollY={scrollY} style={styles.sectionBlock}>
+          {(progress) => (
+            <>
           <SectionHeader title="Restaurants à découvrir" subtitle="Distance et temps estimé près de toi" action="Voir tout" onPress={() => navigation.navigate('Restaurants')} />
           {isLoading ? (
             <View style={styles.restaurantList}>
@@ -540,29 +910,50 @@ export default function HomeScreen({ navigation }: Props) {
             <EmptyState title="Restaurants indisponibles" subtitle="Le catalogue resto n'a pas pu être chargé." />
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
-              {featuredRestaurants.map((restaurant) => (
-                <Pressable
-                  key={restaurant.id}
+              {featuredRestaurants.map((restaurant, index) => {
+                const favorited = isFavoriteRestaurant(restaurant.id);
+                return (
+                <PopIn key={restaurant.id} progress={progress} index={index}>
+                <Tappable
                   style={styles.restaurantCard}
+                  scaleTo={0.97}
                   onPress={() => navigation.navigate('Restaurant', { id: restaurant.id, name: restaurant.name })}
                 >
                   <RestaurantCoverImage
                     coverImageUrl={restaurant.coverImageUrl}
                     logoImageUrl={restaurant.imageUrl}
-                    height={190}
+                    height={RESTAURANT_IMAGE_HEIGHT}
                     nameFallback={restaurant.name}
                   />
-                  <LinearGradient colors={['transparent', 'rgba(0,0,0,0.65)']} style={styles.restaurantImageOverlay} />
-                  <View style={styles.restaurantRating}>
-                    <Ionicons name="star" size={12} color="#fff" />
-                    <Text style={styles.restaurantRatingText}>{restaurant.rating.toFixed(1)}</Text>
-                  </View>
+                  <LinearGradient colors={['transparent', 'rgba(0,0,0,0.45)']} style={styles.restaurantImageOverlay} />
+                  <Pressable
+                    style={[styles.favBtn, favorited && styles.favBtnActive]}
+                    hitSlop={8}
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      toggleFavoriteRestaurant(restaurant);
+                    }}
+                  >
+                    <Ionicons
+                      name={favorited ? 'heart' : 'heart-outline'}
+                      size={16}
+                      color={favorited ? '#fff' : colors.secondary}
+                    />
+                  </Pressable>
                   <View style={styles.restaurantStatusBadge}>
                     <OpenClosedBadge isOpen={restaurant.isActive} compact />
                   </View>
                   <View style={styles.restaurantBody}>
-                    <Text style={styles.restaurantName} numberOfLines={1}>{restaurant.name}</Text>
-                    <Text style={styles.restaurantMeta}>{formatCuisineDisplay(restaurant.cuisineType)} · {restaurant.city}</Text>
+                    <View style={styles.restaurantNameRow}>
+                      <Text style={styles.restaurantName} numberOfLines={1}>{restaurant.name}</Text>
+                      <View style={styles.restaurantRatingInline}>
+                        <Ionicons name="star" size={12} color={colors.warning} />
+                        <Text style={styles.restaurantRatingInlineText}>{restaurant.rating.toFixed(1)}</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.restaurantMeta} numberOfLines={1}>
+                      {formatCuisineDisplay(restaurant.cuisineType)} · {restaurant.city}
+                    </Text>
                     <View style={styles.metricsRow}>
                       {restaurant.distanceKm != null ? (
                         <MetricPill icon="location-outline" value={`${restaurant.distanceKm.toFixed(1)} km`} />
@@ -570,28 +961,66 @@ export default function HomeScreen({ navigation }: Props) {
                       <MetricPill icon="time-outline" value={`${restaurant.estimatedDeliveryTime} min`} />
                     </View>
                   </View>
-                </Pressable>
-              ))}
+                </Tappable>
+                </PopIn>
+              );
+              })}
             </ScrollView>
           )}
-        </View>
+            </>
+          )}
+        </Reveal>
 
-        <View style={styles.sectionBlock}>
-          <SectionHeader title="Produits populaires" subtitle="Boulangerie, gâteaux, douceurs et produits maison" action="Explorer" onPress={() => navigation.navigate('Products')} />
+        <Reveal scrollY={scrollY} style={styles.sectionBlock}>
+          {(progress) => (
+            <>
+          <SectionHeader title="Produits populaires" subtitle="Boulangerie, gâteaux, douceurs et produits maison" action="Voir tout" onPress={() => navigation.navigate('Products')} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalList}>
-            {featuredProductsList.map((product) => (
-              <Pressable
-                key={product.id}
+            {featuredProductsList.map((product, index) => {
+              const favorited = isFavorite(product.id);
+              return (
+              <PopIn key={product.id} progress={progress} index={index}>
+              <Tappable
                 style={styles.productCard}
+                scaleTo={0.97}
                 onPress={() => {
                   setSelectedProduct(product);
-                  setSelectedMenuItem(
-                    [...featuredMenuItems, ...marketMenuItems].find((item) => item.id === product.id) ??
-                      null,
-                  );
+                  setSelectedMenuItem(findMenuItem(product.id));
                 }}
               >
-                <Image source={{ uri: product.imageUrl }} style={styles.productImage} />
+                <View style={styles.productImageWrap}>
+                  <Image source={{ uri: product.imageUrl }} style={styles.productImage} />
+                  <Pressable
+                    style={[styles.favBtn, favorited && styles.favBtnActive]}
+                    hitSlop={8}
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      toggleFavorite({
+                        id: product.id,
+                        name: product.name,
+                        kind: 'product',
+                        price: product.price,
+                        imageUrl: product.imageUrl,
+                        seller: product.seller,
+                      });
+                    }}
+                  >
+                    <Ionicons
+                      name={favorited ? 'heart' : 'heart-outline'}
+                      size={16}
+                      color={favorited ? '#fff' : colors.secondary}
+                    />
+                  </Pressable>
+                  <Pressable
+                    style={styles.addBtn}
+                    hitSlop={8}
+                    onPress={() => {
+                      handleQuickAddProduct(product.id);
+                    }}
+                  >
+                    <Ionicons name="add" size={20} color="#fff" />
+                  </Pressable>
+                </View>
                 <View style={styles.productBody}>
                   <Text style={styles.productName} numberOfLines={1}>{product.name}</Text>
                   <Text style={styles.productSeller}>{product.seller}</Text>
@@ -599,44 +1028,96 @@ export default function HomeScreen({ navigation }: Props) {
                     <Text style={styles.productPrice}>{formatPrice(product.price)}</Text>
                   </View>
                 </View>
-              </Pressable>
-            ))}
+              </Tappable>
+              </PopIn>
+            );
+            })}
           </ScrollView>
-        </View>
+            </>
+          )}
+        </Reveal>
 
-        <View style={styles.sectionBlock}>
+        <Reveal scrollY={scrollY} style={styles.sectionBlock}>
           <LinearGradient colors={['#081A4B', colors.secondary, '#18336E']} style={styles.parcelBanner}>
             <Text style={styles.parcelTitle}>Livrer un colis ici à Brazzaville ou vers Pointe-Noire</Text>
             <Text style={styles.parcelSubtitle}>
               Petits colis, documents, courses urgentes et expéditions interville avec suivi.
             </Text>
             <View style={styles.parcelOptions}>
-              <View style={styles.parcelOptionCard}>
-                <Ionicons name="cube-outline" size={18} color={colors.primary} />
-                <Text style={styles.parcelOptionTitle}>Dans Brazzaville</Text>
-                <Text style={styles.parcelOptionText}>Express 30 à 90 min</Text>
-              </View>
-              <View style={styles.parcelOptionCard}>
-                <Ionicons name="swap-horizontal-outline" size={18} color={colors.primary} />
-                <Text style={styles.parcelOptionTitle}>Interville</Text>
-                <Text style={styles.parcelOptionText}>Brazzaville → Pointe-Noire</Text>
-              </View>
+              {(
+                [
+                  { key: 'local', icon: 'cube-outline', title: 'Dans Brazzaville', text: 'Express 30 à 90 min' },
+                  { key: 'intercity', icon: 'swap-horizontal-outline', title: 'Interville', text: 'Brazzaville → Pointe-Noire' },
+                ] as const
+              ).map((option) => {
+                const active = parcelMode === option.key;
+                return (
+                  <Tappable
+                    key={option.key}
+                    style={[styles.parcelOptionCard, active && styles.parcelOptionCardActive]}
+                    scaleTo={0.96}
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      setParcelMode(active ? null : option.key);
+                    }}
+                  >
+                    <View style={[styles.parcelOptionIcon, active && styles.parcelOptionIconActive]}>
+                      <Ionicons name={option.icon} size={17} color={active ? colors.primary : '#fff'} />
+                    </View>
+                    <Text style={[styles.parcelOptionTitle, active && styles.parcelOptionTitleActive]} numberOfLines={1}>
+                      {option.title}
+                    </Text>
+                    <Text style={[styles.parcelOptionText, active && styles.parcelOptionTextActive]} numberOfLines={2}>
+                      {option.text}
+                    </Text>
+                    {active ? (
+                      <View style={styles.parcelOptionCheck}>
+                        <Ionicons name="checkmark-circle" size={18} color="#fff" />
+                      </View>
+                    ) : null}
+                  </Tappable>
+                );
+              })}
             </View>
-            <Pressable style={styles.parcelCta} onPress={() => navigation.navigate('Parcel')}>
-              <Text style={styles.parcelCtaText}>Expédier maintenant</Text>
-              <Ionicons name="arrow-forward" size={18} color={colors.secondary} />
-            </Pressable>
+            <Tappable
+              style={[styles.parcelCta, !parcelMode && styles.parcelCtaDisabled]}
+              scaleTo={0.96}
+              disabled={!parcelMode}
+              onPress={() => {
+                if (!parcelMode) return;
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                navigation.navigate('Parcel', { destination: parcelMode });
+              }}
+            >
+              <Text style={[styles.parcelCtaText, !parcelMode && styles.parcelCtaTextDisabled]}>
+                Expédier maintenant
+              </Text>
+              <Ionicons
+                name="arrow-forward"
+                size={18}
+                color={parcelMode ? colors.secondary : colors.textMuted}
+              />
+            </Tappable>
+            <Text style={styles.parcelCtaHint}>
+              {parcelMode === 'local'
+                ? 'Course express dans Brazzaville sélectionnée'
+                : parcelMode === 'intercity'
+                  ? 'Expédition interville sélectionnée'
+                  : 'Choisis une destination pour activer l’expédition'}
+            </Text>
           </LinearGradient>
-        </View>
+        </Reveal>
 
-        <View style={styles.sectionBlock}>
+        <Reveal scrollY={scrollY} style={styles.sectionBlock}>
           <SectionHeader title="Besoin d'un livreur ?" subtitle="Un CTA rapide vers les coursiers disponibles" />
-          <Pressable style={styles.driverCtaCard} onPress={() => navigation.navigate('Drivers')}>
+          <Tappable style={styles.driverCtaCard} scaleTo={0.97} onPress={() => navigation.navigate('Drivers')}>
             <LinearGradient colors={['#ffffff', '#F7F9FF']} style={styles.driverCtaGradient}>
               <View style={styles.driverCtaLeft}>
-                <View style={styles.driverCtaIcon}>
-                  <MaterialCommunityIcons name="motorbike" size={24} color={colors.primary} />
-                </View>
+                <Pulse scaleTo={1.12} duration={1100}>
+                  <View style={styles.driverCtaIcon}>
+                    <MaterialCommunityIcons name="motorbike" size={24} color={colors.primary} />
+                  </View>
+                </Pulse>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.driverCtaTitle}>Trouver un livreur express</Text>
                   <Text style={styles.driverCtaSubtitle}>
@@ -648,16 +1129,19 @@ export default function HomeScreen({ navigation }: Props) {
                 <Ionicons name="arrow-forward" size={18} color="#fff" />
               </View>
             </LinearGradient>
-          </Pressable>
-        </View>
+          </Tappable>
+        </Reveal>
 
-        <View style={styles.sectionBlock}>
+        <Reveal scrollY={scrollY} style={styles.sectionBlock}>
+          {(progress) => (
+            <>
           <SectionHeader title="Restaurants proches de chez moi" subtitle="3 restos sélectionnés autour de ta position" />
           <View style={styles.nearbyStack}>
-            {nearbyRestaurants.map((restaurant) => (
-              <Pressable
-                key={restaurant.id}
+            {nearbyRestaurants.map((restaurant, index) => (
+              <PopIn key={restaurant.id} progress={progress} index={index}>
+              <Tappable
                 style={styles.nearbyCard}
+                scaleTo={0.98}
                 onPress={() => navigation.navigate('Restaurant', { id: restaurant.id, name: restaurant.name })}
               >
                 <RestaurantCoverImage
@@ -671,7 +1155,7 @@ export default function HomeScreen({ navigation }: Props) {
                 />
                 <View style={styles.nearbyBody}>
                   <View style={styles.nearbyTopRow}>
-                    <Text style={styles.nearbyName}>{restaurant.name}</Text>
+                    <Text style={styles.nearbyName} numberOfLines={1}>{restaurant.name}</Text>
                     <View style={styles.nearbyDistanceBadge}>
                       <Ionicons name="location-outline" size={12} color={colors.primary} />
                       <Text style={styles.nearbyDistanceText}>
@@ -681,35 +1165,39 @@ export default function HomeScreen({ navigation }: Props) {
                       </Text>
                     </View>
                   </View>
-                  <Text style={styles.nearbyMeta}>{formatCuisineDisplay(restaurant.cuisineType)} · {restaurant.city}</Text>
+                  <Text style={styles.nearbyMeta} numberOfLines={1}>
+                    {formatCuisineDisplay(restaurant.cuisineType)} · {restaurant.city}
+                  </Text>
                   <View style={styles.nearbyBottomRow}>
-                    <Text style={styles.nearbyHint}>Livraison estimée {restaurant.estimatedDeliveryTime} min</Text>
+                    <Text style={styles.nearbyHint} numberOfLines={1}>
+                      Livraison estimée {restaurant.estimatedDeliveryTime} min
+                    </Text>
                     <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
                   </View>
                 </View>
-              </Pressable>
+              </Tappable>
+              </PopIn>
             ))}
-            <Pressable style={styles.nearbyMapButton} onPress={() => navigation.navigate('NearbyMap')}>
+            <Tappable style={styles.nearbyMapButton} scaleTo={0.97} onPress={() => navigation.navigate('NearbyMap')}>
               <Text style={styles.nearbyMapButtonText}>Voir plus sur la carte</Text>
               <Ionicons name="map-outline" size={18} color="#fff" />
-            </Pressable>
+            </Tappable>
           </View>
-        </View>
+            </>
+          )}
+        </Reveal>
       </Animated.ScrollView>
 
       <Animated.View
         style={[
           styles.cartBarWrapper,
           {
-            transform: [
-              {
-                translateY: count > 0 ? 0 : 120,
-              },
-            ],
+            transform: [{ translateY: cartTranslateY }, { scale: cartScale }],
           },
         ]}
       >
-        <Pressable
+        <Tappable
+          scaleTo={0.98}
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
             navigation.navigate('Checkout');
@@ -730,7 +1218,7 @@ export default function HomeScreen({ navigation }: Props) {
               <Ionicons name="chevron-forward" size={16} color="#fff" />
             </View>
           </LinearGradient>
-        </Pressable>
+        </Tappable>
       </Animated.View>
 
       {/* Fiche produit */}
@@ -757,9 +1245,9 @@ function SectionHeader({ title, subtitle, action, onPress }: { title: string; su
         <Text style={styles.sectionSubtitle}>{subtitle}</Text>
       </View>
       {action ? (
-        <Pressable onPress={onPress}>
+        <Tappable scaleTo={0.9} onPress={onPress}>
           <Text style={styles.sectionAction}>{action}</Text>
-        </Pressable>
+        </Tappable>
       ) : null}
     </View>
   );
@@ -768,7 +1256,7 @@ function SectionHeader({ title, subtitle, action, onPress }: { title: string; su
 function MetricPill({ icon, value }: { icon: any; value: string }) {
   return (
     <View style={styles.metricPill}>
-      <Ionicons name={icon} size={13} color={colors.textMuted} />
+      <Ionicons name={icon} size={13} color={colors.primary} />
       <Text style={styles.metricPillText}>{value}</Text>
     </View>
   );
@@ -777,47 +1265,28 @@ function MetricPill({ icon, value }: { icon: any; value: string }) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   scrollContent: { paddingBottom: 140 },
-  heroShell: {
+  headerWrap: {
     paddingTop: 56,
-    paddingBottom: spacing.xl,
-    borderBottomLeftRadius: radius.xl,
-    borderBottomRightRadius: radius.xl,
-    overflow: 'hidden',
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
   },
-  heroSectionOuter: {
-    marginTop: spacing.xl,
-  },
-  heroShellGlow1: {
-    position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    backgroundColor: 'rgba(254,100,0,0.12)',
-    top: -70,
-    right: -60,
-  },
-  heroShellGlow2: {
-    position: 'absolute',
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    bottom: 100,
-    left: -20,
-  },
-  topBar: {
+  headerTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
+    gap: spacing.sm,
   },
-  nameBlock: { flex: 1, paddingRight: spacing.md },
+  heroSectionOuter: {
+    marginTop: spacing.lg,
+  },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   topAction: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -834,148 +1303,177 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
     borderWidth: 2,
-    borderColor: colors.secondaryDark,
+    borderColor: colors.surface,
   },
   topActionBadgeText: { color: '#fff', fontSize: 9, fontFamily: fonts.bodyBold },
-  eyebrow: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.62)',
-    fontFamily: fonts.bodyBold,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
   welcomeText: {
-    fontSize: 20,
-    color: '#fff',
-    fontFamily: fonts.titleBold,
-    marginTop: 4,
+    flex: 1,
+    fontSize: 15,
+    lineHeight: 20,
+    color: colors.textMuted,
+    fontFamily: fonts.bodyMedium,
   },
+  welcomeName: { color: colors.text, fontFamily: fonts.titleSemiBold },
   locationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    marginTop: spacing.md,
     gap: spacing.sm,
+    marginTop: 5,
   },
-  locationChip: {
+  locationInline: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: radius.full,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 8,
+    gap: 5,
   },
-  locationChipText: { color: '#fff', fontFamily: fonts.bodyMedium, fontSize: 13 },
-  locationAction: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  locationChipText: {
+    color: colors.textMuted,
+    fontFamily: fonts.bodyMedium,
+    fontSize: 12,
+    flexShrink: 1,
   },
   searchContainer: {
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
     paddingHorizontal: spacing.md,
-    height: 58,
-    ...shadows.lg,
+    height: 54,
+    marginTop: spacing.md,
+    ...shadows.sm,
   },
-  searchIcon: { marginRight: spacing.sm },
   search: {
     flex: 1,
     height: '100%',
     color: colors.text,
     fontFamily: fonts.bodyMedium,
-    fontSize: 15,
+    fontSize: 14,
+    paddingHorizontal: 10,
   },
-  heroList: { paddingHorizontal: spacing.lg, paddingTop: 0 },
+  heroList: { paddingHorizontal: HERO_SIDE, paddingTop: 0 },
+  heroPage: { width: SCREEN_WIDTH, paddingHorizontal: spacing.lg },
   heroCard: {
-    width: HERO_CARD_WIDTH,
-    height: 125,
-    marginRight: spacing.md,
-    borderRadius: radius.xl,
+    height: 210,
+    borderRadius: radius.lg,
     overflow: 'hidden',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.secondary,
     ...shadows.lg,
   },
   heroImage: { width: '100%', height: '100%' },
   heroOverlay: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
-  heroContent: { position: 'absolute', left: spacing.lg, right: spacing.lg, bottom: spacing.sm + 2 },
-  heroTitle: { color: '#fff', fontFamily: fonts.titleBold, fontSize: 16, lineHeight: 20 },
-  heroSubtitle: { color: 'rgba(255,255,255,0.85)', fontFamily: fonts.bodyMedium, fontSize: 11, marginTop: 3, lineHeight: 14 },
-  heroCta: {
-    marginTop: 8,
-    alignSelf: 'flex-start',
+  heroContent: {
+    position: 'absolute',
+    left: spacing.lg,
+    right: spacing.lg,
+    bottom: spacing.md,
+    gap: 7,
+  },
+  heroBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#fff',
+    alignSelf: 'flex-start',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.24)',
     borderRadius: radius.full,
-    paddingLeft: 12,
-    paddingRight: 4,
+    paddingHorizontal: 9,
     paddingVertical: 4,
-    ...shadows.md,
   },
-  heroCtaText: { color: colors.secondary, fontFamily: fonts.bodyBold, fontSize: 12, maxWidth: 200 },
-  heroCtaIcon: {
+  heroBadgeDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: colors.primary },
+  heroBadgeText: {
+    color: '#fff',
+    fontFamily: fonts.bodyBold,
+    fontSize: 9,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  heroTitle: { color: '#fff', fontFamily: fonts.titleBold, fontSize: 21, lineHeight: 26 },
+  heroSubtitle: {
+    color: 'rgba(255,255,255,0.82)',
+    fontFamily: fonts.bodyMedium,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  heroCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.primary,
+    borderRadius: radius.full,
+    paddingLeft: 14,
+    paddingRight: 5,
+    paddingVertical: 5,
+    marginTop: 2,
+    ...shadows.glow(colors.primary),
+  },
+  heroCtaText: { color: '#fff', fontFamily: fonts.bodyBold, fontSize: 12 },
+  heroCtaArrow: {
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: colors.primary,
+    backgroundColor: '#fff',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroDots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: spacing.md },
-  heroDot: { height: 8, borderRadius: 999, backgroundColor: colors.primary },
-  sectionBlock: { marginTop: spacing.xxl },
+  heroDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginTop: spacing.md,
+  },
+  heroDot: { height: 6, borderRadius: 999 },
+  sectionBlock: { marginTop: spacing.xxl + 4 },
   sectionHeadingRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
+    marginBottom: spacing.lg,
     gap: spacing.md,
   },
   sectionTitle: { color: colors.secondary, fontFamily: fonts.titleBold, fontSize: 16 },
   sectionSubtitle: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 12, marginTop: 4, lineHeight: 17 },
   sectionHint: { color: colors.primary, fontFamily: fonts.bodyBold, fontSize: 12, marginTop: 6 },
   sectionAction: { color: colors.primary, fontFamily: fonts.bodyBold, fontSize: 12, marginTop: 6 },
-  categoriesRow: { paddingHorizontal: spacing.lg, gap: spacing.sm },
+  categoriesRow: { paddingHorizontal: spacing.lg, gap: spacing.md, paddingBottom: 2 },
   categoryCard: {
-    width: 96,
-    padding: spacing.sm,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
+    width: 72,
     alignItems: 'center',
-    gap: 10,
-    ...shadows.sm,
+    gap: 8,
   },
-  categoryCardActive: {
-    backgroundColor: colors.secondary,
-    transform: [{ translateY: -2 }],
-  },
-  categoryIconWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  categoryOrb: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderColor: 'rgba(8,26,75,0.08)',
+  },
+  categoryOrbActive: {
+    borderColor: colors.primary,
+    borderWidth: 2,
   },
   categoryIconImage: {
-    width: 28,
-    height: 28,
-    resizeMode: 'contain',
+    width: 64,
+    height: 64,
+    resizeMode: 'cover',
   },
-  categoryText: { color: colors.secondary, fontFamily: fonts.bodyBold, fontSize: 12, textAlign: 'center' },
-  categoryTextActive: { color: '#fff' },
+  categoryText: {
+    color: colors.secondary,
+    fontFamily: fonts.bodyMedium,
+    fontSize: 11,
+    textAlign: 'center',
+    lineHeight: 14,
+  },
+  categoryTextActive: { color: colors.primary, fontFamily: fonts.bodyBold },
   horizontalList: { paddingHorizontal: spacing.lg, gap: spacing.md },
   restaurantList: { paddingHorizontal: spacing.lg },
   card: {
@@ -985,50 +1483,110 @@ const styles = StyleSheet.create({
     ...shadows.md,
   },
   restaurantCard: {
-    width: 290,
+    width: 270,
+    height: RESTAURANT_CARD_HEIGHT,
     borderRadius: radius.lg,
     overflow: 'hidden',
     backgroundColor: colors.surface,
-    ...shadows.md,
+    ...shadows.sm,
   },
-  restaurantImage: { width: '100%', height: 190, backgroundColor: colors.border },
-  restaurantImageOverlay: { position: 'absolute', left: 0, right: 0, top: 0, height: 190 },
-  restaurantRating: {
+  restaurantImage: { width: '100%', height: RESTAURANT_IMAGE_HEIGHT, backgroundColor: colors.border },
+  restaurantImageOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: RESTAURANT_IMAGE_HEIGHT,
+  },
+  favBtn: {
     position: 'absolute',
     top: spacing.sm,
     right: spacing.sm,
+    zIndex: 3,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadows.sm,
+  },
+  favBtnActive: {
+    backgroundColor: colors.primary,
+  },
+  restaurantStatusBadge: { position: 'absolute', top: spacing.sm, left: spacing.sm, zIndex: 2 },
+  restaurantBody: {
+    flex: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
+    gap: 7,
+    justifyContent: 'space-between',
+  },
+  restaurantNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.warning,
-    borderRadius: radius.full,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
-  restaurantRatingText: { color: '#fff', fontFamily: fonts.bodyBold, fontSize: 12 },
-  restaurantStatusBadge: { position: 'absolute', top: spacing.sm, left: spacing.sm },
-  restaurantBody: { padding: spacing.md, gap: 8 },
-  restaurantName: { color: colors.secondary, fontFamily: fonts.titleBold, fontSize: 16 },
-  restaurantMeta: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 12 },
-  metricsRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  restaurantName: {
+    flex: 1,
+    color: colors.secondary,
+    fontFamily: fonts.titleBold,
+    fontSize: 16,
+    lineHeight: 21,
+  },
+  restaurantRatingInline: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 0 },
+  restaurantRatingInlineText: { color: colors.secondary, fontFamily: fonts.bodyBold, fontSize: 12, lineHeight: 16 },
+  restaurantMeta: {
+    color: colors.textMuted,
+    fontFamily: fonts.bodyMedium,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  metricsRow: { flexDirection: 'row', gap: 8, flexWrap: 'nowrap' },
   metricPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: colors.background,
+    backgroundColor: colors.primaryLight,
     borderRadius: radius.full,
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    height: 30,
+    flexShrink: 0,
   },
-  metricPillText: { color: colors.secondary, fontFamily: fonts.bodyMedium, fontSize: 12 },
+  metricPillText: {
+    color: colors.primary,
+    fontFamily: fonts.bodyBold,
+    fontSize: 12,
+    lineHeight: 16,
+  },
   productCard: {
-    width: 190,
+    width: 176,
     borderRadius: radius.lg,
     overflow: 'hidden',
     backgroundColor: colors.surface,
-    ...shadows.md,
+    ...shadows.sm,
   },
-  productImage: { width: '100%', height: 150, backgroundColor: colors.border },
+  productImageWrap: {
+    width: '100%',
+    height: 150,
+    position: 'relative',
+    backgroundColor: colors.border,
+  },
+  productImage: { width: '100%', height: '100%' },
+  addBtn: {
+    position: 'absolute',
+    right: spacing.sm,
+    bottom: spacing.sm,
+    zIndex: 3,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadows.sm,
+  },
   productBody: { padding: spacing.md },
   productName: { color: colors.secondary, fontFamily: fonts.titleSemiBold, fontSize: 14 },
   productSeller: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 11, marginTop: 4 },
@@ -1049,9 +1607,28 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.md,
     gap: 6,
+    borderWidth: 2,
+    borderColor: 'transparent',
   },
+  parcelOptionCardActive: {
+    backgroundColor: colors.primary,
+    borderColor: 'rgba(255,255,255,0.55)',
+    ...shadows.glow,
+  },
+  parcelOptionIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.secondary,
+  },
+  parcelOptionIconActive: { backgroundColor: '#fff' },
   parcelOptionTitle: { color: colors.secondary, fontFamily: fonts.titleSemiBold, fontSize: 14 },
+  parcelOptionTitleActive: { color: '#fff' },
   parcelOptionText: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 12, lineHeight: 17 },
+  parcelOptionTextActive: { color: 'rgba(255,255,255,0.9)' },
+  parcelOptionCheck: { position: 'absolute', top: 10, right: 10 },
   parcelCta: {
     marginTop: spacing.lg,
     backgroundColor: '#fff',
@@ -1063,7 +1640,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
+  parcelCtaDisabled: { backgroundColor: 'rgba(255,255,255,0.28)' },
   parcelCtaText: { color: colors.secondary, fontFamily: fonts.bodyBold, fontSize: 14 },
+  parcelCtaTextDisabled: { color: 'rgba(14,23,38,0.55)' },
+  parcelCtaHint: {
+    marginTop: spacing.sm,
+    color: 'rgba(255,255,255,0.7)',
+    fontFamily: fonts.bodyMedium,
+    fontSize: 11,
+    lineHeight: 15,
+  },
   driverCard: {
     width: 230,
     borderRadius: radius.lg,
@@ -1135,6 +1721,7 @@ const styles = StyleSheet.create({
   nearbyCard: {
     flexDirection: 'row',
     alignItems: 'stretch',
+    minHeight: 92 + spacing.sm * 2,
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: spacing.sm,
@@ -1142,9 +1729,15 @@ const styles = StyleSheet.create({
     ...shadows.sm,
   },
   nearbyImage: { width: 92, height: 92, borderRadius: radius.md, backgroundColor: colors.border },
-  nearbyBody: { flex: 1 },
+  nearbyBody: { flex: 1, justifyContent: 'space-between' },
   nearbyTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  nearbyName: { color: colors.secondary, fontFamily: fonts.titleSemiBold, fontSize: 14 },
+  nearbyName: {
+    flex: 1,
+    color: colors.secondary,
+    fontFamily: fonts.titleSemiBold,
+    fontSize: 14,
+    lineHeight: 19,
+  },
   nearbyDistanceBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1153,11 +1746,25 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     paddingHorizontal: 8,
     paddingVertical: 5,
+    flexShrink: 0,
   },
-  nearbyDistanceText: { color: colors.primary, fontFamily: fonts.bodyBold, fontSize: 11 },
-  nearbyMeta: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 12, marginTop: 3 },
+  nearbyDistanceText: { color: colors.primary, fontFamily: fonts.bodyBold, fontSize: 11, lineHeight: 15 },
+  nearbyMeta: {
+    color: colors.textMuted,
+    fontFamily: fonts.bodyMedium,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 3,
+  },
   nearbyBottomRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
-  nearbyHint: { color: colors.primary, fontFamily: fonts.bodyBold, fontSize: 12, marginTop: 6 },
+  nearbyHint: {
+    flex: 1,
+    color: colors.primary,
+    fontFamily: fonts.bodyBold,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 6,
+  },
   nearbyMapButton: {
     marginTop: spacing.sm,
     backgroundColor: colors.secondary,

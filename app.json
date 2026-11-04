@@ -38,7 +38,10 @@
         {
           "androidGoogleMapsApiKey": "REMPLACER_PAR_CLE_GOOGLE_MAPS_ANDROID"
         }
-      ]
+      ],
+      "expo-asset",
+      "expo-font",
+      "expo-status-bar"
     ],
     "ios": {
       "supportsTablet": true,
@@ -47,7 +50,8 @@
         "NSLocationWhenInUseUsageDescription": "Biso Livraison utilise votre position pour calculer la distance et les frais de livraison, et trouver les restaurants et livreurs près de vous.",
         "UIBackgroundModes": [
           "remote-notification"
-        ]
+        ],
+        "ITSAppUsesNonExemptEncryption": false
       },
       "bundleIdentifier": "com.helloim.biso-livraison"
     },
@@ -62,9 +66,7 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "POST_NOTIFICATIONS",
-        "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION"
+        "POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -75,6 +77,12 @@
         "projectId": "d3f972fd-1c96-4e7c-ac5e-54e3b8b8a3f9"
       }
     },
-    "owner": "helloim"
+    "owner": "helloim",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d3f972fd-1c96-4e7c-ac5e-54e3b8b8a3f9"
+    }
   }
 }

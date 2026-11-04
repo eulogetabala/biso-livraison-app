@@ -22,7 +22,7 @@ export type RootStackParamList = {
   Categories: { selectedCategory?: string } | undefined;
   Restaurants: undefined;
   Products: { category?: string } | undefined;
-  Parcel: undefined;
+  Parcel: { destination?: 'local' | 'intercity' } | undefined;
   Notifications: undefined;
   EditProfile: undefined;
   ForgotPassword: undefined;

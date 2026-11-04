@@ -208,7 +208,22 @@ function OrderCard({
   }, [glowAnim, isActive]);
 
   const progressIdx = getProgressIndex(order.status);
-  const title = order.restaurant?.name ?? 'Restaurant';
+  const orderedItems = (order.items ?? []) as Array<{ menuItem?: { name?: string | null; imageUrl?: string | null } | null }>;
+  const itemNames = Array.from(
+    new Set(
+      orderedItems
+        .map((it) => it?.menuItem?.name)
+        .filter((n): n is string => typeof n === 'string' && n.length > 0),
+    ),
+  );
+  const title =
+    itemNames.length > 0
+      ? itemNames.length === 1
+        ? itemNames[0]
+        : `${itemNames[0]} +${itemNames.length - 1}`
+      : order.restaurant?.name ?? 'Commande';
+  const productImageUrl = orderedItems[0]?.menuItem?.imageUrl ?? null;
+  const cardImageUrl = productImageUrl ?? order.restaurant?.imageUrl;
   const glowOpacity = glowAnim.interpolate({ inputRange: [0, 1], outputRange: [0.08, 0.3] });
 
   return (
@@ -220,8 +235,8 @@ function OrderCard({
         onPressOut={() => Animated.spring(scaleAnim, { toValue: 1, tension: 40, friction: 8, useNativeDriver: true }).start()}
         style={[styles.card, isActive ? styles.cardActive : styles.cardHistory]}
       >
-        {order.restaurant?.imageUrl ? (
-          <Image source={{ uri: assetUrl(order.restaurant.imageUrl) }} style={styles.cardImage} />
+        {cardImageUrl ? (
+          <Image source={{ uri: assetUrl(cardImageUrl) }} style={styles.cardImage} />
         ) : (
           <View style={[styles.cardImage, styles.cardImagePlaceholder]}>
             <Ionicons name="restaurant" size={28} color={isActive ? colors.primary : colors.textMuted + '40'} />

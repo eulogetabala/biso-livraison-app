@@ -51,14 +51,20 @@ src/
 - Suivi de commande (timeline de statut) + annulation
 - Profil utilisateur
 
-## Builds (Android / iOS)
+## Builds & stores (Android / iOS)
 
-Les builds de production passent par **EAS** :
+Les builds et soumissions passent par **EAS** :
 
 ```bash
-npm run build:apk   # APK de test (distribution interne)
-npm run build:aab   # App Bundle pour le Play Store
+npm run build:apk        # APK de test (distribution interne)
+npm run build:aab        # App Bundle Play Store
+npm run build:ios        # IPA App Store / TestFlight
+npm run submit:android   # Envoi du dernier AAB → piste interne Play
+npm run submit:ios       # Envoi du dernier IPA → TestFlight
+npm run deploy:android   # Build + submit Android
+npm run deploy:ios       # Build + submit iOS
+npm run deploy:all       # Build + submit iOS et Android
 ```
 
-Voir **[docs/build-eas.md](docs/build-eas.md)** pour la configuration initiale,
-la clé Google Maps et la sauvegarde du keystore.
+- Config builds : **[docs/build-eas.md](docs/build-eas.md)**
+- Config App Store + Play Store : **[docs/store-submit.md](docs/store-submit.md)**
