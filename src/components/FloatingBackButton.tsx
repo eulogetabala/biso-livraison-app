@@ -41,6 +41,8 @@ export default function FloatingBackButton({
         ]}
         onPress={() => navigation.goBack()}
         hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Retour"
       >
         <Ionicons name="chevron-back" size={22} color={tint} />
       </Pressable>

@@ -73,7 +73,7 @@ export default function ParcelScreen({ navigation, route }: Props) {
   const [destination, setDestination] = useState<Destination | null>(
     route.params?.destination ?? null,
   );
-  const [myPosition, setMyPosition] = useState<string>('Brazzaville');
+  const [myPosition, setMyPosition] = useState<string>('Touchez pour vous localiser');
   const [locating, setLocating] = useState(false);
 
   // Étape 2 – adresse
@@ -139,28 +139,35 @@ export default function ParcelScreen({ navigation, route }: Props) {
     setLocating(true);
     const permission = await requestLocationPermission();
     if (permission !== 'granted') {
-      const fallback = 'Moungali, Brazzaville';
-      setMyPosition(fallback);
-      if (target === 'pickup') setPickupAddress(fallback);
-      else setDropoffAddress(fallback);
+      setMyPosition('Localisation désactivée');
       setLocating(false);
       promptLocationDenied(permission, () => locateAddress(target));
       return;
     }
     try {
       const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const places = await Location.reverseGeocodeAsync(position.coords);
-      const place = places[0];
-      const district = place?.district || place?.subregion || place?.city || 'Brazzaville';
-      const city = place?.city && place.city !== district ? `, ${place.city}` : ', Brazzaville';
-      const address = `${district}${city}`;
+      const coords = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      };
+      // Le nom du lieu est un plus : sans réseau, le point GPS reste bon.
+      const place = await Location.reverseGeocodeAsync(coords)
+        .then((places) => places[0])
+        .catch(() => undefined);
+      const parts = [place?.district || place?.subregion || place?.street, place?.city].filter(Boolean);
+      const address =
+        [...new Set(parts)].join(', ') ||
+        `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`;
       setMyPosition(address);
-      if (target === 'pickup') setPickupAddress(address);
-      else setDropoffAddress(address);
+      if (target === 'pickup') {
+        setPickupAddress(address);
+        setPickupCoords(coords);
+      } else {
+        setDropoffAddress(address);
+        setDropoffCoords(coords);
+      }
     } catch {
-      setMyPosition('Brazzaville');
-      if (target === 'pickup') setPickupAddress('Brazzaville');
-      else setDropoffAddress('Brazzaville');
+      setMyPosition('Position introuvable, touchez pour réessayer');
     } finally {
       setLocating(false);
     }
@@ -224,6 +231,11 @@ export default function ParcelScreen({ navigation, route }: Props) {
             receiverName: receiverName.trim(),
             receiverPhone: formatCongoPhone(receiverPhone),
             receiverAddress: dropoffAddress.trim(),
+            receiverLatitude: dropoffCoords?.latitude,
+            receiverLongitude: dropoffCoords?.longitude,
+            pickupAddress: pickupAddress.trim(),
+            pickupLatitude: pickupCoords?.latitude,
+            pickupLongitude: pickupCoords?.longitude,
             description,
             weight: weight === 'petit' ? 1 : weight === 'moyen' ? 3 : 8,
           },
@@ -337,7 +349,10 @@ export default function ParcelScreen({ navigation, route }: Props) {
               onSelect={(d) => {
                 Haptics.selectionAsync();
                 setDestination(d);
-                if (d === 'local') setDropoffAddress('');
+                if (d === 'local') {
+                  setDropoffAddress('');
+                  setDropoffCoords(null);
+                }
               }}
             />
           ) : null}
@@ -384,7 +399,7 @@ export default function ParcelScreen({ navigation, route }: Props) {
               {submitError ? <Text style={styles.submitError}>{submitError}</Text> : null}
 
               <View style={styles.step4Actions}>
-                <Pressable style={styles.backBtnInline} onPress={goBack}>
+                <Pressable style={styles.backBtnInline} onPress={goBack} accessibilityRole="button" hitSlop={8} accessibilityLabel="Retour">
                   <Ionicons name="arrow-back" size={20} color={colors.secondary} />
                 </Pressable>
                 <TouchableOpacity
@@ -415,7 +430,7 @@ export default function ParcelScreen({ navigation, route }: Props) {
       {step < 4 ? (
         <View style={[styles.bottomBar, styles.bottomBarWithTabs]}>
           {step > 1 ? (
-            <Pressable style={styles.backBtn} onPress={goBack}>
+            <Pressable style={styles.backBtn} onPress={goBack} accessibilityRole="button" hitSlop={8} accessibilityLabel="Retour">
               <Ionicons name="arrow-back" size={20} color={colors.secondary} />
             </Pressable>
           ) : (
@@ -445,6 +460,7 @@ export default function ParcelScreen({ navigation, route }: Props) {
         target={pickerTarget ?? 'pickup'}
         initialMode={pickerInitialMode}
         initialAddress={pickerTarget === 'pickup' ? pickupAddress : dropoffAddress}
+        initialCoords={pickerTarget === 'pickup' ? pickupCoords : dropoffCoords}
         defaultCity={
           destination === 'intercity' && pickerTarget === 'dropoff'
             ? 'pointe-noire'
@@ -883,7 +899,7 @@ function Field({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   scroll: { flex: 1 },
   content: { paddingBottom: TAB_BAR_OFFSET + 120 },
 
@@ -1304,7 +1320,7 @@ const styles = StyleSheet.create({
   },
 
   // Success
-  successContainer: { flex: 1, backgroundColor: colors.background },
+  successContainer: { flex: 1, backgroundColor: colors.page },
   successContent: { paddingBottom: TAB_BAR_OFFSET + 32 },
   successHero: {
     alignItems: 'center',

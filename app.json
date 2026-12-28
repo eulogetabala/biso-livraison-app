@@ -41,7 +41,8 @@
       ],
       "expo-asset",
       "expo-font",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-secure-store"
     ],
     "ios": {
       "supportsTablet": true,

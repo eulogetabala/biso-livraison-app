@@ -69,7 +69,7 @@ export default function DriversScreen({ navigation }: Props) {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         ListEmptyComponent={
-          <EmptyState title="Aucun livreur disponible" subtitle="Revenez dans quelques minutes." />
+          <EmptyState title="Aucun livreur disponible" subtitle="Revenez dans quelques minutes." icon="bicycle-outline" />
         }
         renderItem={({ item }) => {
           const meta = TYPE_META[item.type] ?? TYPE_META.Express;
@@ -105,7 +105,7 @@ export default function DriversScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   hero: {
     alignItems: 'center',
     justifyContent: 'center',

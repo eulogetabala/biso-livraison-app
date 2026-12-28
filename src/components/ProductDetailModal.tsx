@@ -130,11 +130,11 @@ export default function ProductDetailModal({
               )}
               <LinearGradient colors={['transparent', 'rgba(0,0,0,0.35)']} style={styles.imageOverlay} />
 
-              <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
+              <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Fermer">
                 <Ionicons name="close" size={20} color="#fff" />
               </Pressable>
 
-              <Pressable style={[styles.heartBtn, favorited && styles.heartBtnActive]} onPress={handleFavorite} hitSlop={8}>
+              <Pressable style={[styles.heartBtn, favorited && styles.heartBtnActive]} onPress={handleFavorite} hitSlop={8} accessibilityRole="button" accessibilityLabel={favorited ? 'Retirer des favoris' : 'Ajouter aux favoris'}>
                 <Ionicons
                   name={favorited ? 'heart' : 'heart-outline'}
                   size={19}
@@ -212,6 +212,9 @@ export default function ProductDetailModal({
                   Haptics.selectionAsync();
                   setQuantity((q) => q + 1);
                 }}
+                accessibilityRole="button"
+                hitSlop={8}
+                accessibilityLabel="Ajouter"
               >
                 <Ionicons name="add" size={18} color={colors.secondary} />
               </Pressable>

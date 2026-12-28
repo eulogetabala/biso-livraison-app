@@ -10,6 +10,7 @@ import { useSearchRestaurantsQuery } from '../graphql/operations';
 import { useUserLocation } from '../lib/user-location';
 import { restaurantDistanceKm } from '../lib/geo-data';
 import { useFavorites } from '../lib/favorites';
+import { formatDistanceKm, formatRating } from '../lib/format';
 import { colors, fonts, radius, shadows, spacing } from '../theme';
 import { EmptyState, formatPrice, SkeletonBlock } from '../components/ui';
 import OpenClosedBadge from '../components/OpenClosedBadge';
@@ -62,7 +63,7 @@ export default function RestaurantsScreen({ navigation }: Props) {
             placeholder="Rechercher un restaurant…"
           />
           {query.length > 0 ? (
-            <Pressable onPress={() => setQuery('')} hitSlop={8}>
+            <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Effacer">
               <Ionicons name="close-circle" size={17} color={colors.textMuted} />
             </Pressable>
           ) : null}
@@ -94,6 +95,7 @@ export default function RestaurantsScreen({ navigation }: Props) {
                 height={220}
                 logoSize={56}
                 nameFallback={item.name}
+                hideLogo
               />
               <LinearGradient colors={['transparent', 'rgba(0,0,0,0.74)']} style={styles.overlay} />
               <Pressable style={styles.favBtn} hitSlop={8} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); toggleFavoriteRestaurant(item); }}>
@@ -103,7 +105,7 @@ export default function RestaurantsScreen({ navigation }: Props) {
               </Pressable>
               <View style={styles.rating}>
                 <Ionicons name="star" size={12} color="#fff" />
-                <Text style={styles.ratingText}>{item.rating.toFixed(1)}</Text>
+                <Text style={styles.ratingText}>{formatRating(item.rating)}</Text>
               </View>
               <View style={styles.statusBadge}>
                 <OpenClosedBadge isOpen={item.isActive} compact />
@@ -112,8 +114,8 @@ export default function RestaurantsScreen({ navigation }: Props) {
                 <Text style={styles.name}>{item.name}</Text>
                 <Text style={styles.meta}>{formatCuisineDisplay(item.cuisineType)} · {item.city}</Text>
                 <View style={styles.metricsRow}>
-                  {item.distanceKm != null ? (
-                    <View style={styles.metricPill}><Ionicons name="navigate-outline" size={12} color="#fff" /><Text style={styles.metricText}>{item.distanceKm.toFixed(1)} km</Text></View>
+                  {formatDistanceKm(item.distanceKm) ? (
+                    <View style={styles.metricPill}><Ionicons name="navigate-outline" size={12} color="#fff" /><Text style={styles.metricText}>{formatDistanceKm(item.distanceKm)}</Text></View>
                   ) : null}
                   <View style={styles.metricPill}><Ionicons name="time-outline" size={12} color="#fff" /><Text style={styles.metricText}>{item.estimatedDeliveryTime} min</Text></View>
                   <View style={styles.metricPill}><Ionicons name="pricetag-outline" size={12} color="#fff" /><Text style={styles.metricText}>{formatPrice(item.deliveryFee)}</Text></View>
@@ -128,7 +130,7 @@ export default function RestaurantsScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   hero: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, paddingBottom: spacing.xl, borderBottomLeftRadius: radius.xl, borderBottomRightRadius: radius.xl },
   heroTitle: { color: '#fff', fontFamily: fonts.titleBold, fontSize: 20, textAlign: 'center' },
   searchWrap: { paddingHorizontal: spacing.lg, marginTop: spacing.md },

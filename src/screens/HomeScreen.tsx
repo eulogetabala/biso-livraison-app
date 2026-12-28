@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  AppState,
   Dimensions,
   Easing,
   FlatList,
@@ -45,6 +46,9 @@ import { menuItemToCatalogProduct, type CatalogProduct } from '../lib/catalog';
 import { countProductsByCategory, mapApiMarketCategories } from '../lib/market-categories';
 import { useMarketRestaurant } from '../lib/use-market';
 import { formatCuisineDisplay } from '../lib/cuisine-display';
+import { formatDistanceKm, formatRating } from '../lib/format';
+import FxLayer, { type FxLayerHandle } from '../components/FxLayer';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { navigateFromBanner } from '../lib/banner-navigation';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
@@ -61,9 +65,9 @@ const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const HERO_SIDE = 0;
 const HERO_SNAP = SCREEN_WIDTH;
 // Hauteurs partagées pour que toutes les cartes restaurant soient identiques.
-const RESTAURANT_IMAGE_HEIGHT = 190;
-const RESTAURANT_BODY_HEIGHT = 116;
-const RESTAURANT_CARD_HEIGHT = RESTAURANT_IMAGE_HEIGHT + RESTAURANT_BODY_HEIGHT;
+const RESTAURANT_IMAGE_HEIGHT = 140;
+const RESTAURANT_BODY_HEIGHT = 104;
+const RESTAURANT_CARD_HEIGHT = 210;
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -492,15 +496,13 @@ export default function HomeScreen({ navigation }: Props) {
   const driversCount = driversData?.availableDrivers?.length ?? 0;
 
   useEffect(() => {
-    if (homeCategories.length > 0 && !homeCategories.some((c) => c.key === activeCategory)) {
-      setActiveCategory(homeCategories[0].key);
-    }
+    // Pas de catégorie présélectionnée : un appui ouvre directement ses produits.
   }, [homeCategories, activeCategory]);
 
   const fetchLocation = useCallback(async () => {
     const permission = await requestLocationPermission();
     if (permission !== 'granted') {
-      setLocationLabel('Brazzaville');
+      setLocationLabel('Position indisponible');
       promptLocationDenied(permission, fetchLocation);
       return;
     }
@@ -510,11 +512,11 @@ export default function HomeScreen({ navigation }: Props) {
       });
       const places = await Location.reverseGeocodeAsync(position.coords);
       const place = places[0];
-      const primary = place?.district || place?.subregion || place?.city || 'Brazzaville';
+      const primary = place?.district || place?.subregion || place?.city || 'Ma position';
       const city = place?.city && place.city !== primary ? `, ${place.city}` : '';
       setLocationLabel(`${primary}${city}`);
     } catch {
-      setLocationLabel('Brazzaville');
+      setLocationLabel('Position indisponible');
     }
   }, []);
 
@@ -537,14 +539,6 @@ export default function HomeScreen({ navigation }: Props) {
       estimatedDeliveryTime: restaurant.estimatedDeliveryTime,
     }));
   }, [restaurants, userCoords]);
-
-  const nearbyRestaurants = useMemo(
-    () =>
-      [...featuredRestaurants]
-        .sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999))
-        .slice(0, 3),
-    [featuredRestaurants],
-  );
 
   const featuredProductsList = featuredProducts;
 
@@ -688,6 +682,11 @@ export default function HomeScreen({ navigation }: Props) {
   );
 
   const greetingName = user?.firstName || 'Client';
+  const greeting = useGreeting();
+  const fxRef = useRef<FxLayerHandle>(null);
+  const insets = useSafeAreaInsets();
+  // Voile sous la barre d'état : apparaît dès que le contenu passe dessous.
+  const statusScrimOpacity = scrollY.interpolate({ inputRange: [0, 24], outputRange: [0, 1], extrapolate: 'clamp' });
 
   return (
     <View style={styles.container}>
@@ -700,11 +699,21 @@ export default function HomeScreen({ navigation }: Props) {
         })}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.primary} />}
       >
-        <Reveal scrollY={scrollY} distance={16} style={styles.headerWrap}>
+        <Reveal scrollY={scrollY} distance={16} style={[styles.headerWrap, { paddingTop: insets.top + 8 }]}>
           <View style={styles.headerTopRow}>
-            <Text style={styles.welcomeText} numberOfLines={1}>
-              Bonjour, <Text style={styles.welcomeName}>{greetingName}</Text>
-            </Text>
+            <View style={{ flex: 1 }}>
+              <View style={styles.greetingRow}>
+                <Wiggle>
+                  <Ionicons name={greeting.icon} size={15} color={colors.primary} />
+                </Wiggle>
+                <Text style={styles.greetingText}>
+                  {greeting.label}, {greetingName}
+                </Text>
+              </View>
+              <Text style={styles.greetingTitle} numberOfLines={1}>
+                {greeting.question}
+              </Text>
+            </View>
             <View style={styles.topActions}>
               <Tappable
                 style={styles.topAction}
@@ -775,8 +784,9 @@ export default function HomeScreen({ navigation }: Props) {
                   input: { query: t || undefined, cuisineType: cuisine === 'ALL' ? undefined : cuisine },
                 });
               }}
-              placeholder="Restaurant, produit, gâteau, colis..."
+              placeholder=""
             />
+            {query.length === 0 ? <RotatingHint /> : null}
             {query.length > 0 ? (
               <Tappable
                 hitSlop={8}
@@ -864,7 +874,9 @@ export default function HomeScreen({ navigation }: Props) {
                         onPress={() => handleCategoryPress(category.key)}
                       >
                         <View style={[styles.categoryOrb, active && styles.categoryOrbActive]}>
-                          {category.lib === 'image' ? (
+                          {category.image ? (
+                            <Image source={{ uri: assetUrl(category.image) }} style={styles.categoryPhoto} />
+                          ) : category.lib === 'image' ? (
                             <Image source={{ uri: assetUrl(category.icon) }} style={styles.categoryIconImage} />
                           ) : category.lib === 'mci' ? (
                             <MaterialCommunityIcons
@@ -915,50 +927,55 @@ export default function HomeScreen({ navigation }: Props) {
                 return (
                 <PopIn key={restaurant.id} progress={progress} index={index}>
                 <Tappable
-                  style={styles.restaurantCard}
+                  style={styles.restoCard}
                   scaleTo={0.97}
                   onPress={() => navigation.navigate('Restaurant', { id: restaurant.id, name: restaurant.name })}
                 >
-                  <RestaurantCoverImage
-                    coverImageUrl={restaurant.coverImageUrl}
-                    logoImageUrl={restaurant.imageUrl}
-                    height={RESTAURANT_IMAGE_HEIGHT}
-                    nameFallback={restaurant.name}
-                  />
-                  <LinearGradient colors={['transparent', 'rgba(0,0,0,0.45)']} style={styles.restaurantImageOverlay} />
-                  <Pressable
-                    style={[styles.favBtn, favorited && styles.favBtnActive]}
-                    hitSlop={8}
-                    onPress={() => {
-                      Haptics.selectionAsync();
-                      toggleFavoriteRestaurant(restaurant);
-                    }}
-                  >
-                    <Ionicons
-                      name={favorited ? 'heart' : 'heart-outline'}
-                      size={16}
-                      color={favorited ? '#fff' : colors.secondary}
+                  <View>
+                    <RestaurantCoverImage
+                      coverImageUrl={restaurant.coverImageUrl}
+                      logoImageUrl={restaurant.imageUrl}
+                      height={156}
+                      nameFallback={restaurant.name}
+                      hideLogo
                     />
-                  </Pressable>
-                  <View style={styles.restaurantStatusBadge}>
-                    <OpenClosedBadge isOpen={restaurant.isActive} compact />
+                    <Pressable
+                      style={[styles.favBtn, favorited && styles.favBtnActive]}
+                      hitSlop={8}
+                      onPress={(event) => {
+                        Haptics.selectionAsync();
+                        if (!favorited) fxRef.current?.burstHearts(event.nativeEvent.pageX, event.nativeEvent.pageY);
+                        toggleFavoriteRestaurant(restaurant);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={favorited ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+                    >
+                      <Ionicons name={favorited ? 'heart' : 'heart-outline'} size={16} color={favorited ? '#fff' : colors.secondary} />
+                    </Pressable>
+                    <View style={styles.restaurantStatusBadge}>
+                      <OpenClosedBadge isOpen={restaurant.isActive} compact />
+                    </View>
                   </View>
-                  <View style={styles.restaurantBody}>
-                    <View style={styles.restaurantNameRow}>
-                      <Text style={styles.restaurantName} numberOfLines={1}>{restaurant.name}</Text>
-                      <View style={styles.restaurantRatingInline}>
-                        <Ionicons name="star" size={12} color={colors.warning} />
-                        <Text style={styles.restaurantRatingInlineText}>{restaurant.rating.toFixed(1)}</Text>
+                  <View style={styles.restoBody}>
+                    <View style={styles.restoTitleRow}>
+                      <Text style={styles.restoName} numberOfLines={1}>{restaurant.name}</Text>
+                      <View style={styles.restoRating}>
+                        <Ionicons name="star" size={12} color="#fff" />
+                        <Text style={styles.restoRatingText}>{formatRating(restaurant.rating)}</Text>
                       </View>
                     </View>
-                    <Text style={styles.restaurantMeta} numberOfLines={1}>
+                    <Text style={styles.restoMeta} numberOfLines={1}>
                       {formatCuisineDisplay(restaurant.cuisineType)} · {restaurant.city}
                     </Text>
-                    <View style={styles.metricsRow}>
-                      {restaurant.distanceKm != null ? (
-                        <MetricPill icon="location-outline" value={`${restaurant.distanceKm.toFixed(1)} km`} />
+                    <View style={styles.restoInfoRow}>
+                      <Ionicons name="time-outline" size={15} color={colors.primary} />
+                      <Text style={styles.restoInfoText}>{restaurant.estimatedDeliveryTime} min</Text>
+                      {formatDistanceKm(restaurant.distanceKm) ? (
+                        <>
+                          <Ionicons name="location-outline" size={15} color={colors.primary} style={{ marginLeft: spacing.sm }} />
+                          <Text style={styles.restoInfoText}>{formatDistanceKm(restaurant.distanceKm)}</Text>
+                        </>
                       ) : null}
-                      <MetricPill icon="time-outline" value={`${restaurant.estimatedDeliveryTime} min`} />
                     </View>
                   </View>
                 </Tappable>
@@ -993,8 +1010,9 @@ export default function HomeScreen({ navigation }: Props) {
                   <Pressable
                     style={[styles.favBtn, favorited && styles.favBtnActive]}
                     hitSlop={8}
-                    onPress={() => {
+                    onPress={(event) => {
                       Haptics.selectionAsync();
+                      if (!favorited) fxRef.current?.burstHearts(event.nativeEvent.pageX, event.nativeEvent.pageY);
                       toggleFavorite({
                         id: product.id,
                         name: product.name,
@@ -1004,6 +1022,8 @@ export default function HomeScreen({ navigation }: Props) {
                         seller: product.seller,
                       });
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel={favorited ? 'Retirer des favoris' : 'Ajouter aux favoris'}
                   >
                     <Ionicons
                       name={favorited ? 'heart' : 'heart-outline'}
@@ -1014,9 +1034,13 @@ export default function HomeScreen({ navigation }: Props) {
                   <Pressable
                     style={styles.addBtn}
                     hitSlop={8}
-                    onPress={() => {
+                    onPress={(event) => {
+                      fxRef.current?.flyToCart(event.nativeEvent.pageX, event.nativeEvent.pageY);
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                       handleQuickAddProduct(product.id);
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Ajouter"
                   >
                     <Ionicons name="add" size={20} color="#fff" />
                   </Pressable>
@@ -1109,84 +1133,33 @@ export default function HomeScreen({ navigation }: Props) {
         </Reveal>
 
         <Reveal scrollY={scrollY} style={styles.sectionBlock}>
-          <SectionHeader title="Besoin d'un livreur ?" subtitle="Un CTA rapide vers les coursiers disponibles" />
-          <Tappable style={styles.driverCtaCard} scaleTo={0.97} onPress={() => navigation.navigate('Drivers')}>
-            <LinearGradient colors={['#ffffff', '#F7F9FF']} style={styles.driverCtaGradient}>
-              <View style={styles.driverCtaLeft}>
-                <Pulse scaleTo={1.12} duration={1100}>
-                  <View style={styles.driverCtaIcon}>
-                    <MaterialCommunityIcons name="motorbike" size={24} color={colors.primary} />
-                  </View>
-                </Pulse>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.driverCtaTitle}>Trouver un livreur express</Text>
-                  <Text style={styles.driverCtaSubtitle}>
-                    {driversCount} livreurs disponibles maintenant pour tes courses et tes colis.
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.driverCtaArrow}>
-                <Ionicons name="arrow-forward" size={18} color="#fff" />
-              </View>
-            </LinearGradient>
-          </Tappable>
-        </Reveal>
+          <Pressable
+            style={({ pressed }) => [styles.aroundToggle, pressed && { opacity: 0.85 }]}
+            onPress={() => {
+              Haptics.selectionAsync();
+              navigation.navigate('Around');
+            }}
+            accessibilityRole="button"
+          >
+            <View style={styles.aroundIcon}>
+              <Ionicons name="location" size={22} color="#fff" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.aroundTitle}>Autour de chez vous</Text>
+              <Text style={styles.aroundSubtitle}>Restaurants et livreurs près de ta position</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={22} color={colors.primary} />
+          </Pressable>
 
-        <Reveal scrollY={scrollY} style={styles.sectionBlock}>
-          {(progress) => (
-            <>
-          <SectionHeader title="Restaurants proches de chez moi" subtitle="3 restos sélectionnés autour de ta position" />
-          <View style={styles.nearbyStack}>
-            {nearbyRestaurants.map((restaurant, index) => (
-              <PopIn key={restaurant.id} progress={progress} index={index}>
-              <Tappable
-                style={styles.nearbyCard}
-                scaleTo={0.98}
-                onPress={() => navigation.navigate('Restaurant', { id: restaurant.id, name: restaurant.name })}
-              >
-                <RestaurantCoverImage
-                  coverImageUrl={restaurant.coverImageUrl}
-                  logoImageUrl={restaurant.imageUrl}
-                  width={92}
-                  height={92}
-                  borderRadius={radius.md}
-                  logoSize={30}
-                  nameFallback={restaurant.name}
-                />
-                <View style={styles.nearbyBody}>
-                  <View style={styles.nearbyTopRow}>
-                    <Text style={styles.nearbyName} numberOfLines={1}>{restaurant.name}</Text>
-                    <View style={styles.nearbyDistanceBadge}>
-                      <Ionicons name="location-outline" size={12} color={colors.primary} />
-                      <Text style={styles.nearbyDistanceText}>
-                        {restaurant.distanceKm != null
-                          ? `${restaurant.distanceKm.toFixed(1)} km`
-                          : `${restaurant.estimatedDeliveryTime} min`}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={styles.nearbyMeta} numberOfLines={1}>
-                    {formatCuisineDisplay(restaurant.cuisineType)} · {restaurant.city}
-                  </Text>
-                  <View style={styles.nearbyBottomRow}>
-                    <Text style={styles.nearbyHint} numberOfLines={1}>
-                      Livraison estimée {restaurant.estimatedDeliveryTime} min
-                    </Text>
-                    <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-                  </View>
-                </View>
-              </Tappable>
-              </PopIn>
-            ))}
-            <Tappable style={styles.nearbyMapButton} scaleTo={0.97} onPress={() => navigation.navigate('NearbyMap')}>
-              <Text style={styles.nearbyMapButtonText}>Voir plus sur la carte</Text>
-              <Ionicons name="map-outline" size={18} color="#fff" />
-            </Tappable>
-          </View>
-            </>
-          )}
         </Reveal>
       </Animated.ScrollView>
+
+      <FxLayer ref={fxRef} />
+
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.statusScrim, { height: insets.top + 6, opacity: statusScrimOpacity }]}
+      />
 
       <Animated.View
         style={[
@@ -1253,20 +1226,98 @@ function SectionHeader({ title, subtitle, action, onPress }: { title: string; su
   );
 }
 
-function MetricPill({ icon, value }: { icon: any; value: string }) {
+/** Salutation recalculée chaque minute et au retour dans l'app, qui peut rester ouverte des heures. */
+function useGreeting() {
+  const [greeting, setGreeting] = useState(() => greetingForNow());
+  useEffect(() => {
+    const refresh = () => setGreeting(greetingForNow());
+    const timer = setInterval(refresh, 60_000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, []);
+  return greeting;
+}
+
+/** Salutation et accroche selon le moment de la journée. */
+function greetingForNow(date = new Date()): {
+  label: string;
+  question: string;
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+} {
+  const h = date.getHours();
+  if (h >= 5 && h < 11) return { label: 'Bonjour', question: 'Un bon petit-déj’ ?', icon: 'sunny' };
+  if (h >= 11 && h < 15) return { label: 'Bon appétit', question: 'On mange quoi ce midi ?', icon: 'restaurant' };
+  if (h >= 15 && h < 18) return { label: 'Bon après-midi', question: 'Une petite douceur ?', icon: 'ice-cream' };
+  if (h >= 18 && h < 23) return { label: 'Bonsoir', question: 'Qu’est-ce qu’on dîne ce soir ?', icon: 'moon' };
+  return { label: 'Bonne nuit', question: 'Une petite faim cette nuit ?', icon: 'moon' };
+}
+
+/** Petit balancement en boucle pour l'icône de salutation. */
+function Wiggle({ children }: { children: React.ReactNode }) {
+  const t = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(t, { toValue: 1, duration: 500, useNativeDriver: true }),
+        Animated.timing(t, { toValue: -1, duration: 500, useNativeDriver: true }),
+        Animated.timing(t, { toValue: 0, duration: 400, useNativeDriver: true }),
+        Animated.delay(2200),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [t]);
+  const rotate = t.interpolate({ inputRange: [-1, 1], outputRange: ['-14deg', '14deg'] });
+  return <Animated.View style={{ transform: [{ rotate }] }}>{children}</Animated.View>;
+}
+
+const SEARCH_HINTS = ['Poulet braisé…', 'Pizza, burger…', 'Croissants, gâteaux…', 'Jus frais, boissons…', 'Envoyer un colis…'];
+
+/** Exemple de recherche qui change toutes les 3 s, en glissant vers le haut. */
+function RotatingHint() {
+  const [index, setIndex] = useState(0);
+  const t = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const id = setInterval(() => {
+      Animated.timing(t, { toValue: 0, duration: 220, useNativeDriver: true }).start(() => {
+        setIndex((i) => (i + 1) % SEARCH_HINTS.length);
+        Animated.timing(t, { toValue: 1, duration: 260, useNativeDriver: true }).start();
+      });
+    }, 3000);
+    return () => clearInterval(id);
+  }, [t]);
   return (
-    <View style={styles.metricPill}>
-      <Ionicons name={icon} size={13} color={colors.primary} />
-      <Text style={styles.metricPillText}>{value}</Text>
+    <Animated.Text
+      pointerEvents="none"
+      numberOfLines={1}
+      style={[
+        styles.rotatingHint,
+        { opacity: t, transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }] },
+      ]}
+    >
+      Rechercher « {SEARCH_HINTS[index]} »
+    </Animated.Text>
+  );
+}
+
+function MetricPill({ icon, value, dark = false }: { icon: any; value: string; dark?: boolean }) {
+  return (
+    <View style={[styles.metricPill, dark && styles.metricPillDark]}>
+      <Ionicons name={icon} size={13} color={dark ? '#FFB27A' : colors.primary} />
+      <Text style={[styles.metricPillText, dark && { color: '#fff' }]}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   scrollContent: { paddingBottom: 140 },
   headerWrap: {
-    paddingTop: 56,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
   },
@@ -1277,7 +1328,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   heroSectionOuter: {
-    marginTop: spacing.lg,
+    marginTop: spacing.md,
   },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   topAction: {
@@ -1390,7 +1441,16 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
     textTransform: 'uppercase',
   },
-  heroTitle: { color: '#fff', fontFamily: fonts.titleBold, fontSize: 21, lineHeight: 26 },
+  statusScrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(255,255,255,0.97)',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(14,23,38,0.06)',
+  },
+  heroTitle: { color: '#fff', fontFamily: fonts.titleBold, fontSize: 18, lineHeight: 23 },
   heroSubtitle: {
     color: 'rgba(255,255,255,0.82)',
     fontFamily: fonts.bodyMedium,
@@ -1436,7 +1496,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
     gap: spacing.md,
   },
-  sectionTitle: { color: colors.secondary, fontFamily: fonts.titleBold, fontSize: 16 },
+  sectionTitle: { color: colors.secondary, fontFamily: fonts.titleBold, fontSize: 18 },
   sectionSubtitle: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 12, marginTop: 4, lineHeight: 17 },
   sectionHint: { color: colors.primary, fontFamily: fonts.bodyBold, fontSize: 12, marginTop: 6 },
   sectionAction: { color: colors.primary, fontFamily: fonts.bodyBold, fontSize: 12, marginTop: 6 },
@@ -1447,15 +1507,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   categoryOrb: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: 'rgba(8,26,75,0.08)',
+    backgroundColor: '#fff',
+    borderWidth: 2.5,
+    borderColor: colors.primary,
+    padding: 3,
   },
   categoryOrbActive: {
     borderColor: colors.primary,
@@ -1483,7 +1544,7 @@ const styles = StyleSheet.create({
     ...shadows.md,
   },
   restaurantCard: {
-    width: 270,
+    width: 250,
     height: RESTAURANT_CARD_HEIGHT,
     borderRadius: radius.lg,
     overflow: 'hidden',
@@ -1516,11 +1577,13 @@ const styles = StyleSheet.create({
   },
   restaurantStatusBadge: { position: 'absolute', top: spacing.sm, left: spacing.sm, zIndex: 2 },
   restaurantBody: {
-    flex: 1,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-    gap: 7,
-    justifyContent: 'space-between',
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    gap: 6,
   },
   restaurantNameRow: {
     flexDirection: 'row',
@@ -1530,15 +1593,15 @@ const styles = StyleSheet.create({
   },
   restaurantName: {
     flex: 1,
-    color: colors.secondary,
+    color: '#fff',
     fontFamily: fonts.titleBold,
-    fontSize: 16,
-    lineHeight: 21,
+    fontSize: 18,
+    lineHeight: 23,
   },
   restaurantRatingInline: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 0 },
   restaurantRatingInlineText: { color: colors.secondary, fontFamily: fonts.bodyBold, fontSize: 12, lineHeight: 16 },
   restaurantMeta: {
-    color: colors.textMuted,
+    color: 'rgba(255,255,255,0.8)',
     fontFamily: fonts.bodyMedium,
     fontSize: 12,
     lineHeight: 16,
@@ -1554,6 +1617,17 @@ const styles = StyleSheet.create({
     height: 30,
     flexShrink: 0,
   },
+  metricPillDark: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+    height: 26,
+  },
+  greetingRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  greetingText: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 13 },
+  greetingTitle: { color: colors.secondary, fontFamily: fonts.titleBold, fontSize: 22, lineHeight: 28, marginTop: 2 },
+  categoryPhoto: { width: '100%', height: '100%', borderRadius: 30 },
+  rotatingHint: { position: 'absolute', left: 46, right: 40, color: 'rgba(98,117,143,0.6)', fontFamily: fonts.bodyMedium, fontSize: 14 },
   metricPillText: {
     color: colors.primary,
     fontFamily: fonts.bodyBold,
@@ -1561,15 +1635,17 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   productCard: {
-    width: 176,
+    width: 164,
     borderRadius: radius.lg,
     overflow: 'hidden',
     backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     ...shadows.sm,
   },
   productImageWrap: {
     width: '100%',
-    height: 150,
+    height: 120,
     position: 'relative',
     backgroundColor: colors.border,
   },
@@ -1590,6 +1666,28 @@ const styles = StyleSheet.create({
   productBody: { padding: spacing.md },
   productName: { color: colors.secondary, fontFamily: fonts.titleSemiBold, fontSize: 14 },
   productSeller: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 11, marginTop: 4 },
+  restoCard: {
+    width: 290,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  restoBody: { padding: spacing.md },
+  restoTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  restoName: { flex: 1, color: colors.secondary, fontFamily: fonts.titleBold, fontSize: 17, lineHeight: 22 },
+  restoMeta: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 12, marginTop: 4 },
+  restoInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  restoInfoText: { color: colors.text, fontFamily: fonts.bodyBold, fontSize: 12 },
   productFooter: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm },
   productPrice: { color: colors.primary, fontFamily: fonts.titleBold, fontSize: 13 },
   parcelBanner: {
@@ -1685,38 +1783,29 @@ const styles = StyleSheet.create({
   driverRatingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   driverRatingText: { color: colors.secondary, fontFamily: fonts.bodyBold, fontSize: 12 },
   driverHint: { color: colors.primary, fontFamily: fonts.bodyBold, fontSize: 12 },
-  driverCtaCard: {
-    marginHorizontal: spacing.lg,
-    borderRadius: radius.xl,
-    overflow: 'hidden',
-    ...shadows.md,
-  },
-  driverCtaGradient: {
+  restoRating: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  driverCtaLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
-  driverCtaIcon: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  driverCtaTitle: { color: colors.secondary, fontFamily: fonts.titleBold, fontSize: 16 },
-  driverCtaSubtitle: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 12, marginTop: 5, lineHeight: 17 },
-  driverCtaArrow: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    gap: 4,
+    height: 26,
+    paddingHorizontal: 9,
+    borderRadius: radius.full,
     backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
+  restoRatingText: { color: '#fff', fontFamily: fonts.bodyBold, fontSize: 12 },
+  aroundToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginHorizontal: spacing.lg,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    ...shadows.sm,
+  },
+  aroundIcon: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
+  aroundTitle: { color: colors.secondary, fontFamily: fonts.titleBold, fontSize: 16 },
+  aroundSubtitle: { color: colors.textMuted, fontFamily: fonts.bodyMedium, fontSize: 12, marginTop: 3 },
   nearbyStack: { paddingHorizontal: spacing.lg, gap: spacing.sm },
   nearbyCard: {
     flexDirection: 'row',

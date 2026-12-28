@@ -6,6 +6,7 @@ import * as Haptics from 'expo-haptics';
 import { useFavorites, type FavoriteItem } from '../lib/favorites';
 import { useCart } from '../lib/cart';
 import { useMarketRestaurant } from '../lib/use-market';
+import { formatDistanceKm, formatRating } from '../lib/format';
 import { colors, fonts, radius, shadows, spacing } from '../theme';
 import { EmptyState, formatPrice } from '../components/ui';
 import ProductDetailModal from '../components/ProductDetailModal';
@@ -126,7 +127,7 @@ export default function FavoritesScreen({ navigation }: Props) {
                       {item.rating != null ? (
                         <View style={styles.ratingRow}>
                           <Ionicons name="star" size={12} color={colors.warning} />
-                          <Text style={styles.ratingText}>{item.rating.toFixed(1)}</Text>
+                          <Text style={styles.ratingText}>{formatRating(item.rating)}</Text>
                         </View>
                       ) : null}
                     </View>
@@ -137,6 +138,8 @@ export default function FavoritesScreen({ navigation }: Props) {
                         Haptics.selectionAsync();
                         removeFavorite(item.id, item.kind);
                       }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Retirer des favoris"
                     >
                       <Ionicons name="heart" size={17} color={colors.primary} />
                     </Pressable>
@@ -181,7 +184,7 @@ export default function FavoritesScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   hero: {
     paddingTop: 24,
     paddingHorizontal: spacing.lg,
@@ -270,6 +273,8 @@ function FavoriteProductCard({
           Haptics.selectionAsync();
           onRemove(item.id, item.kind);
         }}
+        accessibilityRole="button"
+        accessibilityLabel="Retirer des favoris"
       >
         <Ionicons name="heart" size={16} color={colors.primary} />
       </Pressable>

@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
+import { MAP_PROVIDER } from '../lib/map-provider';
 import { AppTextInput } from './AppTextInput';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -30,11 +31,14 @@ type Props = {
   visible: boolean;
   target: PickerTarget;
   initialAddress?: string;
+  /** Point GPS déjà choisi pour cette adresse. */
+  initialCoords?: { latitude: number; longitude: number } | null;
   /** Mode d'ouverture : carte ou saisie manuelle. */
   initialMode?: PickerMode;
   /** Ville par défaut où centrer la carte (départ/arrivée). */
   defaultCity: 'brazzaville' | 'pointe-noire';
   onClose: () => void;
+  /** `coords` n'est fourni que si le point est précis (GPS ou repère placé à la main). */
   onConfirm: (address: string, coords?: { latitude: number; longitude: number }) => void;
 };
 
@@ -88,6 +92,7 @@ export default function AddressPickerModal({
   visible,
   target,
   initialAddress,
+  initialCoords,
   initialMode = 'map',
   defaultCity,
   onClose,
@@ -106,27 +111,52 @@ export default function AddressPickerModal({
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [locating, setLocating] = useState(false);
+  /** Vrai si le repère est l'endroit exact : position GPS ou carte déplacée à la main. */
+  const [precise, setPrecise] = useState(false);
+  /** L'utilisateur a bougé la carte depuis le dernier recentrage automatique. */
+  const pannedRef = useRef(false);
+  const centerRef = useRef(BRAZZAVILLE_CENTER);
+  const manualEditedRef = useRef(false);
+  /** Change à chaque ouverture : une localisation lente ne doit pas agir sur la suivante. */
+  const sessionRef = useRef(0);
 
   const defaultRegion = defaultCity === 'pointe-noire' ? POINTE_NOIRE_CENTER : BRAZZAVILLE_CENTER;
 
   // Initialise la carte à l'ouverture.
   useEffect(() => {
+    sessionRef.current += 1;
     if (!visible) return;
     setMode(initialMode);
+    manualEditedRef.current = false;
     setQuery('');
     setSuggestions([]);
     setShowSuggestions(false);
     if (initialAddress?.trim()) {
       setQuery(initialAddress);
       setAddress(initialAddress);
-      geocodeAndCenter(initialAddress);
+      if (initialCoords) goTo(initialCoords, true);
+      else geocodeAndCenter(initialAddress);
     } else {
-      setCenter(defaultRegion);
+      // La ville sert juste à ouvrir la carte : elle n'est pas proposée comme adresse.
+      goTo(defaultRegion, false, 0.05);
       setAddress('');
-      reverseGeocode(defaultRegion);
+      if (target !== 'dropoff' && initialMode === 'map') void locateMe(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, defaultCity]);
+
+  const goTo = (
+    point: { latitude: number; longitude: number },
+    isPrecise: boolean,
+    delta = isPrecise ? 0.006 : 0.02,
+  ) => {
+    const c = { latitude: point.latitude, longitude: point.longitude };
+    pannedRef.current = false;
+    centerRef.current = c;
+    setCenter(c);
+    setPrecise(isPrecise);
+    mapRef.current?.animateToRegion({ ...c, latitudeDelta: delta, longitudeDelta: delta }, 400);
+  };
 
   const formatPlace = (place: Location.LocationGeocodedAddress): string => {
     // Certains noms renvoyés par le géocodeur système sont des commerces/POI
@@ -192,25 +222,15 @@ export default function AddressPickerModal({
       // Essaie d'abord un quartier local (libellé connu → coordonnées sûres).
       const local = searchLocalPlaces(text, defaultCity, 1)[0];
       if (local) {
-        const c = { latitude: local.latitude, longitude: local.longitude };
-        setCenter(c);
-        mapRef.current?.animateToRegion(
-          { ...c, latitudeDelta: 0.02, longitudeDelta: 0.02 },
-          400,
-        );
+        goTo(local, false);
         setAddress(`${local.name}, ${local.city}`);
         setSearching(false);
         return;
       }
       const results = await Location.geocodeAsync(text);
       if (results.length > 0 && results[0]) {
-        const c = { latitude: results[0].latitude, longitude: results[0].longitude };
-        setCenter(c);
-        mapRef.current?.animateToRegion(
-          { ...c, latitudeDelta: 0.02, longitudeDelta: 0.02 },
-          400,
-        );
-        await reverseGeocode(c);
+        goTo(results[0], false);
+        await reverseGeocode(results[0]);
       }
     } catch {
       // géocodage indisponible : on laisse l'adresse saisie telle quelle
@@ -286,45 +306,41 @@ export default function AddressPickerModal({
     setQuery(s.label);
     setSuggestions([]);
     setShowSuggestions(false);
-    const c = { latitude: s.latitude, longitude: s.longitude };
-    setCenter(c);
-    mapRef.current?.animateToRegion(
-      { ...c, latitudeDelta: 0.02, longitudeDelta: 0.02 },
-      400,
-    );
+    goTo(s, false);
     // Pour un quartier local connu on garde directement le libellé propre.
     if (s.local) {
       setAddress(s.label);
     } else {
-      await reverseGeocode(c);
+      await reverseGeocode(s);
     }
   };
 
   const handleMapMove = (region: { latitude: number; longitude: number }) => {
+    // Recentrage automatique : seul un déplacement à la main choisit un point.
+    if (!pannedRef.current) return;
     const c = { latitude: region.latitude, longitude: region.longitude };
+    centerRef.current = c;
     setCenter(c);
+    setPrecise(true);
     reverseGeocode(c);
   };
 
-  const locateMe = async () => {
+  const locateMe = async (silent = false) => {
+    const session = sessionRef.current;
     setLocating(true);
     const permission = await requestLocationPermission();
     if (permission !== 'granted') {
       setLocating(false);
-      promptLocationDenied(permission, locateMe);
+      if (!silent) promptLocationDenied(permission, () => void locateMe());
       return;
     }
     try {
       const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
+        accuracy: Location.Accuracy.High,
       });
-      const c = { latitude: position.coords.latitude, longitude: position.coords.longitude };
-      setCenter(c);
-      mapRef.current?.animateToRegion(
-        { ...c, latitudeDelta: 0.02, longitudeDelta: 0.02 },
-        400,
-      );
-      await reverseGeocode(c);
+      if (session !== sessionRef.current || (silent && pannedRef.current)) return;
+      goTo(position.coords, true);
+      await reverseGeocode(position.coords);
     } catch {
       // géolocalisation indisponible
     } finally {
@@ -334,7 +350,7 @@ export default function AddressPickerModal({
 
   const confirm = () => {
     if (address.trim().length > 0) {
-      if (mode === 'manual') {
+      if (mode === 'manual' || !precise) {
         onConfirm(address.trim());
       } else {
         onConfirm(address.trim(), { latitude: center.latitude, longitude: center.longitude });
@@ -347,7 +363,8 @@ export default function AddressPickerModal({
     setShowSuggestions(false);
     setSuggestions([]);
     // En repassant sur la carte, on tente de centrer sur l'adresse saisie.
-    if (m === 'map' && address.trim()) {
+    if (m === 'map' && manualEditedRef.current && address.trim()) {
+      manualEditedRef.current = false;
       geocodeAndCenter(address.trim());
     }
   };
@@ -363,12 +380,22 @@ export default function AddressPickerModal({
       <View style={styles.container}>
         {/* Carte */}
         <MapView
+          provider={MAP_PROVIDER}
           ref={mapRef}
           style={StyleSheet.absoluteFill}
           initialRegion={{
             ...center,
             latitudeDelta: 0.05,
             longitudeDelta: 0.05,
+          }}
+          onMapReady={() =>
+            mapRef.current?.animateToRegion(
+              { ...centerRef.current, latitudeDelta: 0.02, longitudeDelta: 0.02 },
+              1,
+            )
+          }
+          onPanDrag={() => {
+            pannedRef.current = true;
           }}
           onRegionChangeComplete={(region) =>
             handleMapMove({ latitude: region.latitude, longitude: region.longitude })
@@ -385,7 +412,7 @@ export default function AddressPickerModal({
 
         {/* Barre du haut : titre + fermer */}
         <View style={[styles.topBar, { paddingTop: insets.top + 10 }]}>
-          <Pressable style={styles.closeBtn} onPress={handleClose} hitSlop={8}>
+          <Pressable style={styles.closeBtn} onPress={handleClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Fermer">
             <Ionicons name="close" size={22} color={colors.secondary} />
           </Pressable>
           <Text style={styles.topTitle}>{TITLES[target]}</Text>
@@ -408,7 +435,7 @@ export default function AddressPickerModal({
             {searching ? (
               <ActivityIndicator size="small" color={colors.primary} />
             ) : query.length > 0 ? (
-              <Pressable onPress={() => handleQueryChange('')} hitSlop={8}>
+              <Pressable onPress={() => handleQueryChange('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Effacer">
                 <Ionicons name="close-circle" size={18} color={colors.textMuted} />
               </Pressable>
             ) : null}
@@ -423,6 +450,8 @@ export default function AddressPickerModal({
               onChangeText={(t) => {
                 setAddress(t);
                 setQuery(t);
+                manualEditedRef.current = true;
+                setPrecise(false);
               }}
               placeholder="Saisissez votre adresse…"
               autoCapitalize="words"
@@ -435,6 +464,8 @@ export default function AddressPickerModal({
                   setQuery('');
                 }}
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Effacer"
               >
                 <Ionicons name="close-circle" size={18} color={colors.textMuted} />
               </Pressable>
@@ -511,8 +542,11 @@ export default function AddressPickerModal({
         {mode === 'map' ? (
           <Pressable
             style={[styles.locateBtn, { top: insets.top + 164 }]}
-            onPress={locateMe}
+            onPress={() => void locateMe()}
             disabled={locating}
+            accessibilityRole="button"
+            hitSlop={8}
+            accessibilityLabel="Utiliser ma position actuelle"
           >
             <Ionicons name={locating ? 'sync' : 'locate'} size={20} color={colors.primary} />
           </Pressable>
@@ -528,7 +562,9 @@ export default function AddressPickerModal({
             />
             <Text style={styles.pinHintText}>
               {mode === 'map'
-                ? "Déplace la carte pour ajuster l'adresse"
+                ? precise
+                  ? 'Point exact enregistré. Déplacez la carte pour l’ajuster'
+                  : 'Déplacez la carte jusqu’à l’endroit exact'
                 : "Saisissez l'adresse ci-dessus puis confirmez"}
             </Text>
           </View>
@@ -577,7 +613,7 @@ export default function AddressPickerModal({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   topBar: {
     position: 'absolute',
     top: 0,

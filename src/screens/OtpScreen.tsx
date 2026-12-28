@@ -22,7 +22,7 @@ import {
   useLoginMutation,
   useRegisterMutation,
   useRequestOtpMutation,
-  useVerifyOtpMutation,
+  useVerifyPhoneMutation,
 } from '../graphql/operations';
 import { getGraphqlErrorMessage, isUniqueConstraintError } from '../lib/graphql-errors';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -44,7 +44,7 @@ export default function OtpScreen({ navigation, route }: Props) {
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
   const [requestOtp] = useRequestOtpMutation();
-  const [verifyOtp] = useVerifyOtpMutation();
+  const [verifyPhone] = useVerifyPhoneMutation();
   const [register] = useRegisterMutation();
   const [login] = useLoginMutation();
 
@@ -102,10 +102,13 @@ export default function OtpScreen({ navigation, route }: Props) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setVerifying(true);
     try {
-      const { data: verifyData } = await verifyOtp({
+      // Le serveur renvoie un jeton prouvant la possession du numéro :
+      // il est obligatoire pour créer le compte.
+      const { data: verifyData } = await verifyPhone({
         variables: { input: { phone, code } },
       });
-      if (!verifyData?.verifyOtp) throw new Error('Code invalide.');
+      const verificationToken = verifyData?.verifyPhone.verificationToken;
+      if (!verificationToken) throw new Error('Code invalide.');
 
       try {
         const { data: regData } = await register({
@@ -115,6 +118,7 @@ export default function OtpScreen({ navigation, route }: Props) {
               lastName,
               phone,
               password,
+              verificationToken,
             },
           },
         });
@@ -257,7 +261,7 @@ export default function OtpScreen({ navigation, route }: Props) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.background },
+  flex: { flex: 1, backgroundColor: colors.page },
   container: {
     flexGrow: 1,
     paddingHorizontal: spacing.lg,

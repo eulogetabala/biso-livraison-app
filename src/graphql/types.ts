@@ -27,6 +27,8 @@ export type ActiveDeliveryTrackingModel = {
   driverLatitude?: Maybe<Scalars['Float']['output']>;
   driverLongitude?: Maybe<Scalars['Float']['output']>;
   driverPhone?: Maybe<Scalars['String']['output']>;
+  /** Seconds since the driver GPS position was received */
+  locationAgeSeconds?: Maybe<Scalars['Int']['output']>;
   locationUpdatedAt?: Maybe<Scalars['DateTime']['output']>;
   orderId?: Maybe<Scalars['ID']['output']>;
   orderStatus?: Maybe<OrderStatus>;
@@ -153,7 +155,12 @@ export type CreateOrderItemInput = {
 
 export type CreateParcelInput = {
   description?: InputMaybe<Scalars['String']['input']>;
+  pickupAddress?: InputMaybe<Scalars['String']['input']>;
+  pickupLatitude?: InputMaybe<Scalars['Float']['input']>;
+  pickupLongitude?: InputMaybe<Scalars['Float']['input']>;
   receiverAddress: Scalars['String']['input'];
+  receiverLatitude?: InputMaybe<Scalars['Float']['input']>;
+  receiverLongitude?: InputMaybe<Scalars['Float']['input']>;
   receiverName: Scalars['String']['input'];
   receiverPhone: Scalars['String']['input'];
   weight?: InputMaybe<Scalars['Float']['input']>;
@@ -194,6 +201,7 @@ export type CreateUserInput = {
   lastName: Scalars['String']['input'];
   password: Scalars['String']['input'];
   phone: Scalars['String']['input'];
+  verificationToken: Scalars['String']['input'];
 };
 
 export type CuisineTypeConfigModel = {
@@ -238,6 +246,18 @@ export type DeliveryModel = {
   updatedAt: Scalars['DateTime']['output'];
 };
 
+/** Road route from the live driver position to the delivery point */
+export type DeliveryRouteModel = {
+  __typename?: 'DeliveryRouteModel';
+  /** Travel time to the delivery point, pickup included. Null when that point is unknown */
+  arrivalDurationSeconds?: Maybe<Scalars['Int']['output']>;
+  /** Road distance to the next stop */
+  nextStopDistanceMeters: Scalars['Int']['output'];
+  /** Travel time to the next stop */
+  nextStopDurationSeconds: Scalars['Int']['output'];
+  path: Array<RoutePointModel>;
+};
+
 /** Current status of a delivery */
 export type DeliveryStatus =
   | 'ASSIGNED'
@@ -247,6 +267,8 @@ export type DeliveryStatus =
 
 export type DriverLocationModel = {
   __typename?: 'DriverLocationModel';
+  /** Seconds since this GPS position was received */
+  ageSeconds: Scalars['Int']['output'];
   deliveryId?: Maybe<Scalars['ID']['output']>;
   driverId: Scalars['ID']['output'];
   id: Scalars['ID']['output'];
@@ -260,6 +282,7 @@ export type DriverModel = {
   createdAt: Scalars['DateTime']['output'];
   id: Scalars['ID']['output'];
   isAvailable: Scalars['Boolean']['output'];
+  isBusy?: Maybe<Scalars['Boolean']['output']>;
   rating: Scalars['Float']['output'];
   reviewCount: Scalars['Int']['output'];
   updatedAt: Scalars['DateTime']['output'];
@@ -391,6 +414,8 @@ export type Mutation = {
   addTrackingEvent: TrackingEventModel;
   adminCreateDriver: DriverModel;
   adminCreatePartner: UserModel;
+  adminDeleteClient: UserModel;
+  adminDeleteDriver: UserModel;
   adminSetDriverAvailability: DriverModel;
   adminSetUserBlocked: UserModel;
   adminUpdateDriver: DriverModel;
@@ -442,6 +467,7 @@ export type Mutation = {
   upsertMarketCategory: MarketCategoryModel;
   upsertMenuItemSupplement: MenuItemSupplementModel;
   verifyOtp: Scalars['Boolean']['output'];
+  verifyPhone: PhoneVerificationResult;
 };
 
 
@@ -457,6 +483,16 @@ export type MutationAdminCreateDriverArgs = {
 
 export type MutationAdminCreatePartnerArgs = {
   input: AdminCreatePartnerInput;
+};
+
+
+export type MutationAdminDeleteClientArgs = {
+  userId: Scalars['ID']['input'];
+};
+
+
+export type MutationAdminDeleteDriverArgs = {
+  driverId: Scalars['ID']['input'];
 };
 
 
@@ -707,6 +743,11 @@ export type MutationVerifyOtpArgs = {
   input: VerifyOtpInput;
 };
 
+
+export type MutationVerifyPhoneArgs = {
+  input: VerifyOtpInput;
+};
+
 export type NotificationModel = {
   __typename?: 'NotificationModel';
   createdAt: Scalars['DateTime']['output'];
@@ -845,7 +886,12 @@ export type ParcelModel = {
   delivery?: Maybe<DeliveryModel>;
   description?: Maybe<Scalars['String']['output']>;
   id: Scalars['ID']['output'];
+  pickupAddress?: Maybe<Scalars['String']['output']>;
+  pickupLatitude?: Maybe<Scalars['Float']['output']>;
+  pickupLongitude?: Maybe<Scalars['Float']['output']>;
   receiverAddress: Scalars['String']['output'];
+  receiverLatitude?: Maybe<Scalars['Float']['output']>;
+  receiverLongitude?: Maybe<Scalars['Float']['output']>;
   receiverName: Scalars['String']['output'];
   receiverPhone: Scalars['String']['output'];
   sender?: Maybe<UserModel>;
@@ -886,6 +932,13 @@ export type PaymentStatus =
   | 'PAID'
   | 'PENDING';
 
+export type PhoneVerificationResult = {
+  __typename?: 'PhoneVerificationResult';
+  expiresIn: Scalars['Int']['output'];
+  phone: Scalars['String']['output'];
+  verificationToken: Scalars['String']['output'];
+};
+
 export type Query = {
   __typename?: 'Query';
   activeCuisineTypes: Array<CuisineTypeConfigModel>;
@@ -901,6 +954,8 @@ export type Query = {
   dailyUserRegistrations: Array<DailyUserRegistrationsModel>;
   deliveries: PaginatedDeliveryModel;
   deliveryByOrder: DeliveryModel;
+  /** Null when the driver position is missing or too old, or no road route exists */
+  deliveryRoute?: Maybe<DeliveryRouteModel>;
   driver: DriverModel;
   driverLocation: DriverLocationModel;
   driverLocations: Array<DriverLocationModel>;
@@ -964,6 +1019,12 @@ export type QueryDeliveriesArgs = {
 
 export type QueryDeliveryByOrderArgs = {
   orderId: Scalars['ID']['input'];
+};
+
+
+export type QueryDeliveryRouteArgs = {
+  deliveryId: Scalars['ID']['input'];
+  onGoogleMap?: Scalars['Boolean']['input'];
 };
 
 
@@ -1210,6 +1271,12 @@ export type ReviewModel = {
   userId: Scalars['ID']['output'];
 };
 
+export type RoutePointModel = {
+  __typename?: 'RoutePointModel';
+  latitude: Scalars['Float']['output'];
+  longitude: Scalars['Float']['output'];
+};
+
 export type SearchMenuItemsInput = {
   category?: InputMaybe<MenuItemCategory>;
   featuredOnly?: InputMaybe<Scalars['Boolean']['input']>;
@@ -1351,11 +1418,13 @@ export type UpdateParcelStatusInput = {
 
 export type UpdateProfileInput = {
   avatarUrl?: InputMaybe<Scalars['String']['input']>;
+  currentPassword?: InputMaybe<Scalars['String']['input']>;
   email?: InputMaybe<Scalars['String']['input']>;
   firstName?: InputMaybe<Scalars['String']['input']>;
   lastName?: InputMaybe<Scalars['String']['input']>;
   password?: InputMaybe<Scalars['String']['input']>;
   phone?: InputMaybe<Scalars['String']['input']>;
+  phoneVerificationToken?: InputMaybe<Scalars['String']['input']>;
 };
 
 export type UpdateRestaurantInput = {

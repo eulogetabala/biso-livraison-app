@@ -29,12 +29,12 @@ export type RequestOtpMutationVariables = Exact<{
 
 export type RequestOtpMutation = { requestOtp: { phone: string, expiresIn: number, devCode: string | null } };
 
-export type VerifyOtpMutationVariables = Exact<{
+export type VerifyPhoneMutationVariables = Exact<{
   input: Types.VerifyOtpInput;
 }>;
 
 
-export type VerifyOtpMutation = { verifyOtp: boolean };
+export type VerifyPhoneMutation = { verifyPhone: { phone: string, verificationToken: string, expiresIn: number } };
 
 export type UpdateProfileMutationVariables = Exact<{
   input: Types.UpdateProfileInput;
@@ -117,7 +117,15 @@ export type TrackDeliveryQueryVariables = Exact<{
 }>;
 
 
-export type TrackDeliveryQuery = { trackDelivery: { id: string, driverId: string, latitude: number, longitude: number, updatedAt: string } };
+export type TrackDeliveryQuery = { trackDelivery: { id: string, driverId: string, latitude: number, longitude: number, updatedAt: string, ageSeconds: number } };
+
+export type DeliveryRouteQueryVariables = Exact<{
+  deliveryId: string | number;
+  onGoogleMap: boolean;
+}>;
+
+
+export type DeliveryRouteQuery = { deliveryRoute: { nextStopDistanceMeters: number, nextStopDurationSeconds: number, arrivalDurationSeconds: number | null, path: Array<{ latitude: number, longitude: number }> } | null };
 
 export type MyNotificationsQueryVariables = Exact<{
   page?: number | null | undefined;
@@ -356,37 +364,41 @@ export function useRequestOtpMutation(baseOptions?: ApolloReactHooks.MutationHoo
 export type RequestOtpMutationHookResult = ReturnType<typeof useRequestOtpMutation>;
 export type RequestOtpMutationResult = ApolloReactCommon.MutationResult<RequestOtpMutation>;
 export type RequestOtpMutationOptions = ApolloReactCommon.BaseMutationOptions<RequestOtpMutation, RequestOtpMutationVariables>;
-export const VerifyOtpDocument = gql`
-    mutation VerifyOtp($input: VerifyOtpInput!) {
-  verifyOtp(input: $input)
+export const VerifyPhoneDocument = gql`
+    mutation VerifyPhone($input: VerifyOtpInput!) {
+  verifyPhone(input: $input) {
+    phone
+    verificationToken
+    expiresIn
+  }
 }
     `;
-export type VerifyOtpMutationFn = ApolloReactCommon.MutationFunction<VerifyOtpMutation, VerifyOtpMutationVariables>;
+export type VerifyPhoneMutationFn = ApolloReactCommon.MutationFunction<VerifyPhoneMutation, VerifyPhoneMutationVariables>;
 
 /**
- * __useVerifyOtpMutation__
+ * __useVerifyPhoneMutation__
  *
- * To run a mutation, you first call `useVerifyOtpMutation` within a React component and pass it any options that fit your needs.
- * When your component renders, `useVerifyOtpMutation` returns a tuple that includes:
+ * To run a mutation, you first call `useVerifyPhoneMutation` within a React component and pass it any options that fit your needs.
+ * When your component renders, `useVerifyPhoneMutation` returns a tuple that includes:
  * - A mutate function that you can call at any time to execute the mutation
  * - An object with fields that represent the current status of the mutation's execution
  *
  * @param baseOptions options that will be passed into the mutation, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options-2;
  *
  * @example
- * const [verifyOtpMutation, { data, loading, error }] = useVerifyOtpMutation({
+ * const [verifyPhoneMutation, { data, loading, error }] = useVerifyPhoneMutation({
  *   variables: {
  *      input: // value for 'input'
  *   },
  * });
  */
-export function useVerifyOtpMutation(baseOptions?: ApolloReactHooks.MutationHookOptions<VerifyOtpMutation, VerifyOtpMutationVariables>) {
+export function useVerifyPhoneMutation(baseOptions?: ApolloReactHooks.MutationHookOptions<VerifyPhoneMutation, VerifyPhoneMutationVariables>) {
         const options = {...defaultOptions, ...baseOptions}
-        return ApolloReactHooks.useMutation<VerifyOtpMutation, VerifyOtpMutationVariables>(VerifyOtpDocument, options);
+        return ApolloReactHooks.useMutation<VerifyPhoneMutation, VerifyPhoneMutationVariables>(VerifyPhoneDocument, options);
       }
-export type VerifyOtpMutationHookResult = ReturnType<typeof useVerifyOtpMutation>;
-export type VerifyOtpMutationResult = ApolloReactCommon.MutationResult<VerifyOtpMutation>;
-export type VerifyOtpMutationOptions = ApolloReactCommon.BaseMutationOptions<VerifyOtpMutation, VerifyOtpMutationVariables>;
+export type VerifyPhoneMutationHookResult = ReturnType<typeof useVerifyPhoneMutation>;
+export type VerifyPhoneMutationResult = ApolloReactCommon.MutationResult<VerifyPhoneMutation>;
+export type VerifyPhoneMutationOptions = ApolloReactCommon.BaseMutationOptions<VerifyPhoneMutation, VerifyPhoneMutationVariables>;
 export const UpdateProfileDocument = gql`
     mutation UpdateProfile($input: UpdateProfileInput!) {
   updateProfile(input: $input) {
@@ -982,6 +994,7 @@ export const TrackDeliveryDocument = gql`
     latitude
     longitude
     updatedAt
+    ageSeconds
   }
 }
     `;
@@ -1021,6 +1034,56 @@ export type TrackDeliveryQueryHookResult = ReturnType<typeof useTrackDeliveryQue
 export type TrackDeliveryLazyQueryHookResult = ReturnType<typeof useTrackDeliveryLazyQuery>;
 export type TrackDeliverySuspenseQueryHookResult = ReturnType<typeof useTrackDeliverySuspenseQuery>;
 export type TrackDeliveryQueryResult = ApolloReactCommon.QueryResult<TrackDeliveryQuery, TrackDeliveryQueryVariables>;
+export const DeliveryRouteDocument = gql`
+    query DeliveryRoute($deliveryId: ID!, $onGoogleMap: Boolean!) {
+  deliveryRoute(deliveryId: $deliveryId, onGoogleMap: $onGoogleMap) {
+    path {
+      latitude
+      longitude
+    }
+    nextStopDistanceMeters
+    nextStopDurationSeconds
+    arrivalDurationSeconds
+  }
+}
+    `;
+
+/**
+ * __useDeliveryRouteQuery__
+ *
+ * To run a query within a React component, call `useDeliveryRouteQuery` and pass it any options that fit your needs.
+ * When your component renders, `useDeliveryRouteQuery` returns an object from Apollo Client that contains loading, error, and data properties
+ * you can use to render your UI.
+ *
+ * @param baseOptions options that will be passed into the query, supported options are listed on: https://www.apollographql.com/docs/react/api/react-hooks/#options;
+ *
+ * @example
+ * const { data, loading, error } = useDeliveryRouteQuery({
+ *   variables: {
+ *      deliveryId: // value for 'deliveryId'
+ *      onGoogleMap: // value for 'onGoogleMap'
+ *   },
+ * });
+ */
+export function useDeliveryRouteQuery(baseOptions: ApolloReactHooks.QueryHookOptions<DeliveryRouteQuery, DeliveryRouteQueryVariables> & ({ variables: DeliveryRouteQueryVariables; skip?: boolean; } | { skip: boolean; }) ) {
+        const options = {...defaultOptions, ...baseOptions}
+        return ApolloReactHooks.useQuery<DeliveryRouteQuery, DeliveryRouteQueryVariables>(DeliveryRouteDocument, options);
+      }
+export function useDeliveryRouteLazyQuery(baseOptions?: ApolloReactHooks.LazyQueryHookOptions<DeliveryRouteQuery, DeliveryRouteQueryVariables>) {
+          const options = {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useLazyQuery<DeliveryRouteQuery, DeliveryRouteQueryVariables>(DeliveryRouteDocument, options);
+        }
+// @ts-ignore
+export function useDeliveryRouteSuspenseQuery(baseOptions?: ApolloReactHooks.SuspenseQueryHookOptions<DeliveryRouteQuery, DeliveryRouteQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<DeliveryRouteQuery, DeliveryRouteQueryVariables>;
+export function useDeliveryRouteSuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<DeliveryRouteQuery, DeliveryRouteQueryVariables>): ApolloReactHooks.UseSuspenseQueryResult<DeliveryRouteQuery | undefined, DeliveryRouteQueryVariables>;
+export function useDeliveryRouteSuspenseQuery(baseOptions?: ApolloReactHooks.SkipToken | ApolloReactHooks.SuspenseQueryHookOptions<DeliveryRouteQuery, DeliveryRouteQueryVariables>) {
+          const options = baseOptions === ApolloReactHooks.skipToken ? baseOptions : {...defaultOptions, ...baseOptions}
+          return ApolloReactHooks.useSuspenseQuery<DeliveryRouteQuery, DeliveryRouteQueryVariables>(DeliveryRouteDocument, options);
+        }
+export type DeliveryRouteQueryHookResult = ReturnType<typeof useDeliveryRouteQuery>;
+export type DeliveryRouteLazyQueryHookResult = ReturnType<typeof useDeliveryRouteLazyQuery>;
+export type DeliveryRouteSuspenseQueryHookResult = ReturnType<typeof useDeliveryRouteSuspenseQuery>;
+export type DeliveryRouteQueryResult = ApolloReactCommon.QueryResult<DeliveryRouteQuery, DeliveryRouteQueryVariables>;
 export const MyNotificationsDocument = gql`
     query MyNotifications($page: Int = 1, $limit: Int = 20) {
   myNotifications(page: $page, limit: $limit) {

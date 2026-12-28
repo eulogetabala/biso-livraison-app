@@ -77,7 +77,7 @@ export default function CategoriesScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   scroll: { flex: 1 },
   content: { paddingBottom: 120 },
   hero: {

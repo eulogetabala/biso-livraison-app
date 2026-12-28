@@ -12,6 +12,7 @@ import {
   Dimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import AuthBackdrop from '../components/AuthBackdrop';
 import * as Haptics from 'expo-haptics';
 import { useLoginMutation } from '../graphql/operations';
 import { useAuth } from '../lib/auth';
@@ -106,16 +107,8 @@ export default function LoginScreen({ navigation }: Props) {
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <AuthBackdrop />
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {/* Gradient hero background */}
-        <LinearGradient
-          colors={[colors.secondary, colors.secondaryDark, '#000D2B']}
-          style={styles.heroGradient}
-        >
-          <View style={styles.decorCircle1} />
-          <View style={styles.decorCircle2} />
-          <View style={styles.decorCircle3} />
-        </LinearGradient>
 
         {/* Logo */}
         <Animated.View style={[styles.logoArea, { opacity: logoOpacity, transform: [{ scale: logoScale }] }]}>
@@ -152,6 +145,7 @@ export default function LoginScreen({ navigation }: Props) {
               </View>
               <PhoneInput
                 value={phone}
+                placeholder="06 XXX XX XX"
                 countryCode={countryCode}
                 onChange={setPhone}
                 onCountryChange={setCountryCode}
@@ -171,13 +165,14 @@ export default function LoginScreen({ navigation }: Props) {
               <AppTextInput
                 style={styles.input}
                 value={password}
+                placeholder="Votre mot de passe"
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
                 autoComplete="password"
                 onFocus={() => animateInput(passwordFocusAnim, 1)}
                 onBlur={() => animateInput(passwordFocusAnim, 0)}
               />
-              <Pressable style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
+              <Pressable style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)} accessibilityRole="button" hitSlop={8} accessibilityLabel={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}>
                 <Ionicons
                   name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                   size={20}
@@ -225,7 +220,7 @@ export default function LoginScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.background },
+  flex: { flex: 1, backgroundColor: colors.secondaryDark },
   container: {
     flexGrow: 1,
     paddingHorizontal: spacing.lg,

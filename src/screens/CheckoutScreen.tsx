@@ -560,6 +560,7 @@ export default function CheckoutScreen({ navigation }: Props) {
         visible={pickerOpen}
         target="delivery"
         initialAddress={address}
+        initialCoords={deliveryCoords}
         defaultCity="brazzaville"
         onClose={() => setPickerOpen(false)}
         onConfirm={(addr, coords) => {
@@ -574,8 +575,8 @@ export default function CheckoutScreen({ navigation }: Props) {
 }
 
 const s = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.background },
-  emptyContainer: { flex: 1, backgroundColor: colors.background, padding: spacing.lg },
+  flex: { flex: 1, backgroundColor: colors.page },
+  emptyContainer: { flex: 1, backgroundColor: colors.page, padding: spacing.lg },
   container: { padding: spacing.lg, paddingTop: spacing.md, paddingBottom: 120 },
 
   pageTitle: {

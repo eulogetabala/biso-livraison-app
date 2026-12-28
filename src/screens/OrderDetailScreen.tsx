@@ -13,9 +13,11 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useCancelOrderMutation, useOrderQuery, useTrackDeliveryQuery, useTrackingByDeliveryQuery } from '../graphql/operations';
+import { useCancelOrderMutation, useOrderQuery, useDeliveryRouteQuery, useTrackDeliveryQuery, useTrackingByDeliveryQuery } from '../graphql/operations';
 import type { OrderStatus } from '../graphql/types';
-import { distanceKmBetween, restaurantCoords } from '../lib/geo-data';
+import { restaurantCoords } from '../lib/geo-data';
+import { IS_GOOGLE_MAP } from '../lib/map-provider';
+import { arrivalClock, formatDuration } from '../lib/eta';
 import { colors, radius, spacing, fonts, shadows } from '../theme';
 import { Button, EmptyState, formatDateTime, formatPrice, Spinner, StatusBadge } from '../components/ui';
 import FloatingBackButton from '../components/FloatingBackButton';
@@ -74,6 +76,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     variables: { deliveryId: deliveryId ?? '' },
     skip: isConfirmation || !deliveryId,
     pollInterval: 10000,
+  });
+  const { data: routeData } = useDeliveryRouteQuery({
+    variables: { deliveryId: deliveryId ?? '', onGoogleMap: IS_GOOGLE_MAP },
+    skip: !trackable || !deliveryId,
+    fetchPolicy: 'network-only',
+    pollInterval: 15_000,
   });
   const trackingEvents = trackingData?.trackingByDelivery ?? [];
 
@@ -163,12 +171,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     ? { latitude: trackData.trackDelivery.latitude, longitude: trackData.trackDelivery.longitude }
     : null;
   const deliveryStatus = order.delivery?.status;
-  const etaMinutes =
-    driverCoords && destinationCoords
-      ? Math.max(5, Math.round((distanceKmBetween(driverCoords, destinationCoords) / 18) * 60))
-      : originCoords && destinationCoords
-        ? Math.max(8, Math.round((distanceKmBetween(originCoords, destinationCoords) / 18) * 60))
-        : undefined;
+  const positionAgeSeconds = trackData?.trackDelivery?.ageSeconds;
+  const road = trackable ? routeData?.deliveryRoute : null;
+  const arrivalSeconds = road?.arrivalDurationSeconds;
+  const pickedUp = deliveryStatus === 'PICKED_UP' || deliveryStatus === 'IN_TRANSIT';
   const statusLabel =
     order.status === 'DELIVERED'
       ? 'Livrée'
@@ -179,7 +185,16 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           : order.status === 'CONFIRMED' || order.status === 'PENDING'
             ? 'Bientôt en route'
             : 'En livraison';
-  const showLiveMap = trackable && !!originCoords && !!destinationCoords;
+  // Avant le retrait, seul le trajet est connu, pas le temps de préparation.
+  const mapStatusLabel =
+    arrivalSeconds == null
+      ? statusLabel
+      : pickedUp
+        ? arrivalSeconds < 90
+          ? 'Votre livreur arrive'
+          : `${statusLabel} · arrivée vers ${arrivalClock(arrivalSeconds)}`
+        : `${statusLabel} · trajet seul, hors préparation`;
+  const showLiveMap = trackable && !!(driverCoords || originCoords || destinationCoords);
   const fullMapHeight = Dimensions.get('window').height - insets.top - insets.bottom - 48;
 
   if (isConfirmation) {
@@ -371,10 +386,17 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               destination={destinationCoords}
               driverPosition={driverCoords}
               driverName={order.delivery?.driver?.firstName ? `${order.delivery.driver.firstName} ${order.delivery.driver.lastName ?? ''}` : 'Livreur'}
-              statusLabel={statusLabel}
-              etaMinutes={etaMinutes}
+              statusLabel={mapStatusLabel}
+              positionAgeSeconds={positionAgeSeconds}
+              route={road?.path}
+              etaLabel={arrivalSeconds != null ? formatDuration(arrivalSeconds) : null}
               onExpand={() => setMapExpanded(true)}
             />
+            {!destinationCoords ? (
+              <Text style={styles.mapNote}>
+                Votre adresse n’a pas été placée sur la carte : le livreur utilisera l’adresse écrite.
+              </Text>
+            ) : null}
           </View>
         )}
 
@@ -577,8 +599,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               destination={destinationCoords}
               driverPosition={driverCoords}
               driverName={order.delivery?.driver?.firstName ? `${order.delivery.driver.firstName} ${order.delivery.driver.lastName ?? ''}` : 'Livreur'}
-              statusLabel={statusLabel}
-              etaMinutes={etaMinutes}
+              statusLabel={mapStatusLabel}
+              positionAgeSeconds={positionAgeSeconds}
+              route={road?.path}
+              etaLabel={arrivalSeconds != null ? formatDuration(arrivalSeconds) : null}
               mapHeight={fullMapHeight}
             />
           ) : null}
@@ -586,6 +610,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             style={[styles.closeMapBtn, { top: insets.top + 12 }]}
             onPress={() => setMapExpanded(false)}
             activeOpacity={0.85}
+            accessibilityRole="button"
+            hitSlop={8}
+            accessibilityLabel="Fermer"
           >
             <Ionicons name="close" size={22} color="#fff" />
           </TouchableOpacity>
@@ -596,7 +623,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  mapNote: { marginTop: spacing.sm, fontSize: 13, fontFamily: fonts.bodyRegular, color: colors.textMuted },
+  container: { flex: 1, backgroundColor: colors.page },
   scroll: { flex: 1 },
   content: { padding: spacing.lg, paddingBottom: 120 },
 

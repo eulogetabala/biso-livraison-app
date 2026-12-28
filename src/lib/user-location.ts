@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import * as Location from 'expo-location';
-import { BRAZZAVILLE_CENTER } from './geo-data';
 import { getLocationPermissionStatus, requestLocationPermission, type LocationPermissionStatus } from './permissions';
 
 export type UserCoords = {
@@ -10,84 +9,71 @@ export type UserCoords = {
 };
 
 /**
- * Cache la position en mémoire : la géolocalisation peut être coûteuse, on ne
- * la re-demande donc pas à chaque écran. `refresh()` force une nouvelle mesure.
+ * Une mesure est réutilisée d'un écran à l'autre pendant ce délai, puis refaite :
+ * sinon les distances resteraient calculées depuis l'endroit où l'app a été ouverte.
  */
-let cachedCoords: UserCoords | null = null;
-let cachePromise: Promise<UserCoords | null> | null = null;
+const MAX_FIX_AGE_MS = 2 * 60_000;
 
-async function resolveCoords(): Promise<UserCoords | null> {
+/** Dernière position mesurée par le GPS. Jamais de valeur par défaut. */
+let lastFix: { coords: UserCoords; at: number } | null = null;
+let pending: Promise<UserCoords | null> | null = null;
+
+async function measure(): Promise<UserCoords | null> {
   try {
     const permission = await requestLocationPermission();
     if (permission !== 'granted') return null;
     const position = await Location.getCurrentPositionAsync({
       accuracy: Location.Accuracy.Balanced,
     });
-    return {
+    const coords = {
       latitude: position.coords.latitude,
       longitude: position.coords.longitude,
     };
+    lastFix = { coords, at: Date.now() };
+    return coords;
   } catch {
     return null;
   }
 }
 
-function getCoords(): Promise<UserCoords | null> {
-  if (cachedCoords) return Promise.resolve(cachedCoords);
-  if (cachePromise) return cachePromise;
-  cachePromise = resolveCoords().then((coords) => {
-    cachedCoords = coords;
-    return coords;
+function getCoords(force = false): Promise<UserCoords | null> {
+  if (!force && lastFix && Date.now() - lastFix.at < MAX_FIX_AGE_MS) {
+    return Promise.resolve(lastFix.coords);
+  }
+  // Un échec n'est pas mémorisé : le prochain écran réessaiera.
+  pending ??= measure().finally(() => {
+    pending = null;
   });
-  return cachePromise;
+  return pending;
 }
 
 /**
- * Position actuelle de l'utilisateur. Retombe sur le centre de Brazzaville si
- * la permission est refusée ou la localisation indisponible. Expose aussi le
- * statut de la permission, re-vérifié quand l'app revient au premier plan.
+ * Position GPS du téléphone. `coords` reste `null` tant qu'aucune mesure n'a
+ * été obtenue : mieux vaut n'afficher aucune distance qu'une distance inventée.
  */
 export function useUserLocation() {
-  const [coords, setCoords] = useState<UserCoords | null>(cachedCoords ?? BRAZZAVILLE_CENTER);
-  const [located, setLocated] = useState<boolean>(cachedCoords != null);
-  const [permission, setPermission] = useState<LocationPermissionStatus>('denied');
+  const [coords, setCoords] = useState<UserCoords | null>(lastFix?.coords ?? null);
+  /** `null` tant que l'autorisation n'a pas été lue. */
+  const [permission, setPermission] = useState<LocationPermissionStatus | null>(null);
 
-  const checkPermission = useCallback(async () => {
+  const load = useCallback(async (force: boolean) => {
+    const next = await getCoords(force);
+    if (next) setCoords(next);
     setPermission(await getLocationPermissionStatus());
   }, []);
 
+  const refresh = useCallback(() => load(true), [load]);
+
   useEffect(() => {
-    checkPermission();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') checkPermission();
+    void load(false);
+    const sub = AppState.addEventListener('change', async (state) => {
+      if (state !== 'active') return;
+      const status = await getLocationPermissionStatus();
+      setPermission(status);
+      if (status === 'granted') void load(false);
     });
     return () => sub.remove();
-  }, [checkPermission]);
+  }, [load]);
 
-  const refresh = useCallback(async () => {
-    cachedCoords = null;
-    cachePromise = null;
-    const next = await getCoords();
-    if (next) {
-      setCoords(next);
-      setLocated(true);
-    }
-    await checkPermission();
-  }, [checkPermission]);
-
-  useEffect(() => {
-    let mounted = true;
-    getCoords().then((next) => {
-      if (mounted && next) {
-        setCoords(next);
-        setLocated(true);
-      }
-      if (mounted) checkPermission();
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [checkPermission]);
-
-  return { coords, located, permission, refresh };
+  return { coords, permission, refresh };
 }

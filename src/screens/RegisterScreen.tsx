@@ -12,6 +12,7 @@ import {
   Dimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import AuthBackdrop from '../components/AuthBackdrop';
 import * as Haptics from 'expo-haptics';
 import { useRequestOtpMutation } from '../graphql/operations';
 import { isValidCongoPhoneInput, congoPhoneValidationMessage } from '../lib/phone';
@@ -120,15 +121,8 @@ export default function RegisterScreen({ navigation }: Props) {
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <AuthBackdrop />
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {/* Gradient hero */}
-        <LinearGradient
-          colors={[colors.secondary, colors.secondaryDark, '#000D2B']}
-          style={styles.heroGradient}
-        >
-          <View style={styles.decorCircle1} />
-          <View style={styles.decorCircle2} />
-        </LinearGradient>
 
         {/* Logo */}
         <Animated.View style={[styles.logoArea, { opacity: logoOpacity, transform: [{ scale: logoScale }] }]}>
@@ -167,6 +161,7 @@ export default function RegisterScreen({ navigation }: Props) {
                 <AppTextInput
                   style={styles.input}
                   value={firstName}
+                  placeholder="Ex. Grâce"
                   onChangeText={setFirstName}
                   onFocus={() => animateInput(fNameFocus, 1)}
                   onBlur={() => animateInput(fNameFocus, 0)}
@@ -182,6 +177,7 @@ export default function RegisterScreen({ navigation }: Props) {
                 <AppTextInput
                   style={styles.input}
                   value={lastName}
+                  placeholder="Ex. Mabiala"
                   onChangeText={setLastName}
                   onFocus={() => animateInput(lNameFocus, 1)}
                   onBlur={() => animateInput(lNameFocus, 0)}
@@ -199,6 +195,7 @@ export default function RegisterScreen({ navigation }: Props) {
               </View>
               <PhoneInput
                 value={phone}
+                placeholder="06 XXX XX XX"
                 countryCode={countryCode}
                 onChange={setPhone}
                 onCountryChange={setCountryCode}
@@ -218,13 +215,14 @@ export default function RegisterScreen({ navigation }: Props) {
               <AppTextInput
                 style={styles.input}
                 value={password}
+                placeholder="6 caractères minimum"
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
                 autoComplete="new-password"
                 onFocus={() => animateInput(passFocus, 1)}
                 onBlur={() => animateInput(passFocus, 0)}
               />
-              <Pressable style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
+              <Pressable style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)} accessibilityRole="button" hitSlop={8} accessibilityLabel={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}>
                 <Ionicons
                   name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                   size={20}
@@ -253,6 +251,7 @@ export default function RegisterScreen({ navigation }: Props) {
               <AppTextInput
                 style={styles.input}
                 value={confirmPassword}
+                placeholder="Répétez le mot de passe"
                 onChangeText={setConfirmPassword}
                 secureTextEntry={!showConfirmPassword}
                 autoComplete="new-password"
@@ -262,6 +261,9 @@ export default function RegisterScreen({ navigation }: Props) {
               <Pressable
                 style={styles.eyeBtn}
                 onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                accessibilityRole="button"
+                hitSlop={8}
+                accessibilityLabel={showConfirmPassword ? 'Masquer la confirmation du mot de passe' : 'Afficher la confirmation du mot de passe'}
               >
                 <Ionicons
                   name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'}
@@ -325,7 +327,7 @@ export default function RegisterScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.background },
+  flex: { flex: 1, backgroundColor: colors.secondaryDark },
   container: {
     flexGrow: 1,
     paddingHorizontal: spacing.lg,

@@ -11,6 +11,8 @@ type Props = {
   style?: StyleProp<ViewStyle>;
   logoSize?: number;
   nameFallback?: string;
+  /** Masquer la vignette logo quand la carte superpose déjà du texte en bas de l'image. */
+  hideLogo?: boolean;
 };
 
 export default function RestaurantCoverImage({
@@ -22,6 +24,7 @@ export default function RestaurantCoverImage({
   style,
   logoSize = 48,
   nameFallback,
+  hideLogo = false,
 }: Props) {
   const coverUri = assetUrl(coverImageUrl ?? logoImageUrl);
   const logoUri = assetUrl(logoImageUrl);
@@ -35,7 +38,7 @@ export default function RestaurantCoverImage({
         <View style={[StyleSheet.absoluteFill, styles.placeholder]} />
       )}
 
-      {showLogo ? (
+      {hideLogo ? null : showLogo ? (
         <View style={[styles.logoWrap, { width: logoSize, height: logoSize, borderRadius: logoSize * 0.22 }]}>
           <Image source={{ uri: logoUri }} style={styles.logoImage} />
         </View>
@@ -73,9 +76,10 @@ const styles = StyleSheet.create({
   logoFallback: {
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: colors.primaryLight,
   },
   logoFallbackText: {
     fontFamily: fonts.titleBold,
-    color: colors.textMuted,
+    color: colors.primary,
   },
 });

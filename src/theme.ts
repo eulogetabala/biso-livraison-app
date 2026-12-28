@@ -6,6 +6,9 @@ export const colors = {
   secondary: '#002774',
   secondaryDark: '#001C53',
   secondaryLight: '#E6EAF1',
+  /** Fond des écrans. */
+  page: '#FFFFFF',
+  /** Remplissage discret (champs, pastilles) posé sur du blanc. */
   background: '#F4F6FA',
   surface: '#FFFFFF',
   text: '#0E1726',
@@ -55,7 +58,7 @@ export const shadows = {
   sm: {
     shadowColor: '#002774',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
+    shadowOpacity: 0.09,
     shadowRadius: 8,
     elevation: 2,
   },

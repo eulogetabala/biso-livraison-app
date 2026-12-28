@@ -82,7 +82,7 @@ export default function CartScreen({ navigation }: Props) {
                     <Text style={styles.name} numberOfLines={1}>
                       {line.menuItem.name}
                     </Text>
-                    <Pressable hitSlop={8} onPress={() => removeItem(line.key)}>
+                    <Pressable hitSlop={8} onPress={() => removeItem(line.key)} accessibilityRole="button" accessibilityLabel="Supprimer">
                       <Ionicons name="trash-outline" size={16} color={colors.danger} />
                     </Pressable>
                   </View>
@@ -98,11 +98,14 @@ export default function CartScreen({ navigation }: Props) {
                       <Pressable
                         style={[styles.qtyBtn, line.quantity <= 1 && styles.qtyBtnDisabled]}
                         onPress={() => handleQty(line.key, line.quantity - 1)}
+                        accessibilityRole="button"
+                        hitSlop={8}
+                        accessibilityLabel="Retirer"
                       >
                         <Ionicons name="remove" size={15} color={line.quantity <= 1 ? colors.textMuted : colors.secondary} />
                       </Pressable>
                       <Text style={styles.qtyValue}>{line.quantity}</Text>
-                      <Pressable style={styles.qtyBtn} onPress={() => handleQty(line.key, line.quantity + 1)}>
+                      <Pressable style={styles.qtyBtn} onPress={() => handleQty(line.key, line.quantity + 1)} accessibilityRole="button" hitSlop={8} accessibilityLabel="Ajouter">
                         <Ionicons name="add" size={15} color={colors.secondary} />
                       </Pressable>
                     </View>
@@ -148,7 +151,7 @@ export default function CartScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   hero: {
     paddingTop: 24,
     paddingHorizontal: spacing.lg,

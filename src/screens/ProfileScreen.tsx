@@ -155,7 +155,7 @@ export default function ProfileScreen({ navigation }: Props) {
           <View style={[styles.menuIconWrap, { backgroundColor: '#E0F2FE' }]}>
             <Ionicons name="key-outline" size={19} color="#0284C7" />
           </View>
-          <Text style={styles.menuLabel}>Mot de passe oublié</Text>
+          <Text style={styles.menuLabel}>Changer le mot de passe</Text>
           <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
         </Pressable>
       </Animated.View>
@@ -192,7 +192,7 @@ function InfoRow({ icon, iconBg, iconColor, value, isLast }: {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   content: { paddingBottom: spacing.xxl + 40 },
 
   // Header

@@ -33,6 +33,7 @@ const ROUTE_TO_TAB: Record<string, 'Home' | 'Favorites' | 'Cart' | 'Profile'> = 
   Drivers: 'Home',
   DriverDetail: 'Home',
   NearbyMap: 'Home',
+  Around: 'Home',
   Notifications: 'Home',
   Favorites: 'Favorites',
   Cart: 'Cart',

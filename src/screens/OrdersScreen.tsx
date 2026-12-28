@@ -276,7 +276,7 @@ function OrderCard({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   hero: {
     alignItems: 'center',
     justifyContent: 'center',

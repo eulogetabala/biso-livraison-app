@@ -19,6 +19,7 @@ export type RootStackParamList = {
   Drivers: undefined;
   DriverDetail: { id: string };
   NearbyMap: undefined;
+  Around: undefined;
   Categories: { selectedCategory?: string } | undefined;
   Restaurants: undefined;
   Products: { category?: string } | undefined;

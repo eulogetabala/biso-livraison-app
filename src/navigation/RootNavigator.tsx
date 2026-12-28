@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { NavigationContainerRefWithCurrent } from '@react-navigation/native';
 import AnimatedSplashScreen from '../screens/AnimatedSplashScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
+import AroundScreen from '../screens/AroundScreen';
 import LoginScreen from '../screens/LoginScreen';
 import RegisterScreen from '../screens/RegisterScreen';
 import OtpScreen from '../screens/OtpScreen';
@@ -52,11 +53,11 @@ export default function RootNavigator({ navigationRef, routeName }: Props) {
           headerTitleStyle: { fontWeight: '700' },
           headerStyle: { backgroundColor: colors.surface },
           headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.background },
+          contentStyle: { backgroundColor: colors.page },
         }}
       >
         <Stack.Screen name="Splash" component={AnimatedSplashScreen} />
-        <Stack.Screen name="Onboarding" component={OnboardingScreen} />
+        <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ animation: 'fade' }} />
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="Register" component={RegisterScreen} />
         <Stack.Screen name="Otp" component={OtpScreen} />
@@ -72,6 +73,7 @@ export default function RootNavigator({ navigationRef, routeName }: Props) {
         <Stack.Screen name="Notifications" component={NotificationsScreen} />
         <Stack.Screen name="Drivers" component={DriversScreen} />
         <Stack.Screen name="DriverDetail" component={DriverDetailScreen} />
+        <Stack.Screen name="Around" component={AroundScreen} />
         <Stack.Screen name="NearbyMap" component={NearbyMapScreen} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} />
         <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />

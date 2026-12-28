@@ -1,13 +1,16 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
+import { MAP_PROVIDER } from '../lib/map-provider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
 import { useSearchRestaurantsQuery } from '../graphql/operations';
-import { distanceKmBetween, restaurantCoords, restaurantDistanceKm } from '../lib/geo-data';
+import { BRAZZAVILLE_CENTER, restaurantCoords, restaurantDistanceKm } from '../lib/geo-data';
+import { openAppSettings } from '../lib/permissions';
 import { useUserLocation } from '../lib/user-location';
 import { assetUrl } from '../lib/api';
+import { formatDistanceKm, formatRating } from '../lib/format';
 import { colors, fonts, radius, shadows, spacing } from '../theme';
 import FloatingBackButton from '../components/FloatingBackButton';
 import { TAB_BAR_OFFSET } from '../components/AppTabBar';
@@ -24,7 +27,8 @@ export default function NearbyMapScreen({ navigation }: Props) {
 
   const mapRef = useRef<MapView>(null);
   const insets = useSafeAreaInsets();
-  const { coords: userCoords } = useUserLocation();
+  const { coords: userCoords, permission, refresh: refreshLocation } = useUserLocation();
+  const [mapReady, setMapReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | undefined>();
 
   const nearbyRestaurants = useMemo(() => {
@@ -45,6 +49,27 @@ export default function NearbyMapScreen({ navigation }: Props) {
     }
   }, [nearbyRestaurants, selectedId]);
 
+  // Cadre sur la vraie position et les restaurants les plus proches dès qu'ils sont connus.
+  const locatedKey = userCoords ? 'user' : 'none';
+  React.useEffect(() => {
+    if (!mapReady) return;
+    const nearest = nearbyRestaurants
+      .filter((r) => r.distanceKm == null || r.distanceKm < 30)
+      .flatMap((r) => (r.coords ? [r.coords] : []));
+    const points = userCoords ? [userCoords, ...nearest] : nearest;
+    if (points.length === 0) return;
+    if (points.length === 1) {
+      mapRef.current?.animateToRegion({ ...points[0], latitudeDelta: 0.045, longitudeDelta: 0.045 }, 450);
+      return;
+    }
+    mapRef.current?.fitToCoordinates(points, {
+      edgePadding: { top: 120, right: 60, bottom: 320, left: 60 },
+      animated: true,
+    });
+    // Une seule fois par étape : la carte ne doit pas bouger sous le doigt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, locatedKey, nearbyRestaurants.length]);
+
   const focusRestaurant = (id: string) => {
     setSelectedId(id);
     const restaurant = nearbyRestaurants.find((r) => r.id === id);
@@ -56,14 +81,15 @@ export default function NearbyMapScreen({ navigation }: Props) {
   return (
     <View style={styles.container}>
       <MapView
+        provider={MAP_PROVIDER}
         ref={mapRef}
         style={StyleSheet.absoluteFill}
         initialRegion={{
-          latitude: userCoords?.latitude ?? -4.2634,
-          longitude: userCoords?.longitude ?? 15.252,
+          ...(userCoords ?? BRAZZAVILLE_CENTER),
           latitudeDelta: 0.045,
           longitudeDelta: 0.045,
         }}
+        onMapReady={() => setMapReady(true)}
       >
         {userCoords ? (
           <Marker coordinate={userCoords} anchor={{ x: 0.5, y: 0.5 }}>
@@ -96,6 +122,19 @@ export default function NearbyMapScreen({ navigation }: Props) {
 
       <View style={[styles.overlay, { top: insets.top + 16, left: 64 }]}>
         <Text style={styles.title}>Restaurants proches</Text>
+        {!userCoords && permission ? (
+          <Pressable
+            onPress={permission === 'blocked' ? openAppSettings : () => void refreshLocation()}
+            accessibilityRole="button"
+            hitSlop={8}
+          >
+            <Text style={styles.locationOff}>
+              {permission === 'granted'
+                ? 'Position introuvable · Réessayer'
+                : 'Position désactivée · Autoriser'}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <FloatingBackButton navigation={navigation} background="rgba(255,255,255,0.94)" topOffset={16} />
@@ -117,8 +156,8 @@ export default function NearbyMapScreen({ navigation }: Props) {
               <View style={{ flex: 1 }}>
                 <Text style={styles.name}>{restaurant.name}</Text>
                 <Text style={styles.meta}>{restaurant.cuisineType} · {restaurant.city}</Text>
-                {restaurant.distanceKm != null ? (
-                  <Text style={styles.distance}>À {restaurant.distanceKm.toFixed(1)} km de vous</Text>
+                {formatDistanceKm(restaurant.distanceKm) ? (
+                  <Text style={styles.distance}>À {formatDistanceKm(restaurant.distanceKm)} de vous</Text>
                 ) : null}
               </View>
               <View style={styles.pinPreview}>
@@ -157,6 +196,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     ...shadows.lg,
   },
+  locationOff: { marginTop: 2, fontSize: 13, fontFamily: fonts.bodyBold, color: colors.primary },
   item: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   itemActive: { backgroundColor: colors.background, borderRadius: radius.md, padding: spacing.xs },
   image: { width: 52, height: 52, borderRadius: radius.sm, backgroundColor: colors.border },

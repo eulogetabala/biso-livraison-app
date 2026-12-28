@@ -36,8 +36,13 @@ mutation RequestOtp($input: RequestOtpInput!) {
   }
 }
 
-mutation VerifyOtp($input: VerifyOtpInput!) {
-  verifyOtp(input: $input)
+# Vérifie le code SMS et renvoie le jeton exigé par createUser.
+mutation VerifyPhone($input: VerifyOtpInput!) {
+  verifyPhone(input: $input) {
+    phone
+    verificationToken
+    expiresIn
+  }
 }
 
 mutation UpdateProfile($input: UpdateProfileInput!) {

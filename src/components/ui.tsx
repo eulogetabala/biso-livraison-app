@@ -10,6 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing, fonts, shadows } from '../theme';
 
 export function formatPrice(value: number): string {
@@ -62,6 +63,9 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
           onPressIn={handlePressIn}
           onPressOut={handlePressOut}
           disabled={isDisabled}
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          accessibilityState={{ disabled: !!isDisabled, busy: !!loading }}
           style={[isDisabled && styles.buttonDisabled]}
         >
           <LinearGradient
@@ -92,6 +96,9 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
         disabled={isDisabled}
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityState={{ disabled: !!isDisabled, busy: !!loading }}
         style={[
           styles.button,
           variant === 'outline' && styles.buttonOutline,
@@ -171,12 +178,64 @@ export function SkeletonBlock({ width: w, height: h, style }: { width: number | 
   );
 }
 
+const EMOJI_TO_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
+  '🛒': 'cart-outline',
+  '❤️': 'heart-outline',
+  '🍽️': 'restaurant-outline',
+};
+
+/** État vide animé : pastille qui flotte, halo qui respire, texte qui apparaît en fondu. */
 export function EmptyState({ title, subtitle, icon }: { title: string; subtitle?: string; icon?: string }) {
+  const iconName: keyof typeof Ionicons.glyphMap =
+    (icon && EMOJI_TO_ICON[icon]) ||
+    (icon && icon in Ionicons.glyphMap ? (icon as keyof typeof Ionicons.glyphMap) : 'sparkles-outline');
+  const enter = useRef(new Animated.Value(0)).current;
+  const loop = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.spring(enter, { toValue: 1, friction: 7, tension: 40, useNativeDriver: true }).start();
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(loop, { toValue: 1, duration: 1800, useNativeDriver: true }),
+        Animated.timing(loop, { toValue: 0, duration: 1800, useNativeDriver: true }),
+      ]),
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [enter, loop]);
+
   return (
     <View style={styles.empty}>
-      {icon ? <Text style={styles.emptyIcon}>{icon}</Text> : null}
-      <Text style={styles.emptyTitle}>{title}</Text>
-      {subtitle ? <Text style={styles.emptySubtitle}>{subtitle}</Text> : null}
+      <Animated.View
+        style={[
+          styles.emptyArt,
+          { opacity: enter, transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }] },
+        ]}
+      >
+        <Animated.View
+          style={[
+            styles.emptyHalo,
+            {
+              opacity: loop.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0.15] }),
+              transform: [{ scale: loop.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1.15] }) }],
+            },
+          ]}
+        />
+        <Animated.View style={{ transform: [{ translateY: loop.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }) }] }}>
+          <LinearGradient colors={[colors.primary, '#FF8A3D']} style={styles.emptyBadge}>
+            <Ionicons name={iconName} size={34} color="#fff" />
+          </LinearGradient>
+        </Animated.View>
+      </Animated.View>
+      <Animated.View
+        style={{
+          opacity: enter,
+          transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
+        }}
+      >
+        <Text style={styles.emptyTitle}>{title}</Text>
+        {subtitle ? <Text style={styles.emptySubtitle}>{subtitle}</Text> : null}
+      </Animated.View>
     </View>
   );
 }
@@ -247,9 +306,19 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xl * 2,
     paddingHorizontal: spacing.lg,
   },
-  emptyIcon: {
-    fontSize: 48,
-    marginBottom: spacing.md,
+  emptyArt: { width: 120, height: 120, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
+  emptyHalo: { position: 'absolute', width: 120, height: 120, borderRadius: 60, backgroundColor: colors.primaryGlow },
+  emptyBadge: {
+    width: 76,
+    height: 76,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ rotate: '-8deg' }],
+    shadowColor: colors.primary,
+    shadowOpacity: 0.35,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
   },
   emptyTitle: {
     fontSize: 18,

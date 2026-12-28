@@ -5,5 +5,18 @@ query TrackDelivery($orderId: ID!) {
     latitude
     longitude
     updatedAt
+    ageSeconds
+  }
+}
+
+query DeliveryRoute($deliveryId: ID!, $onGoogleMap: Boolean!) {
+  deliveryRoute(deliveryId: $deliveryId, onGoogleMap: $onGoogleMap) {
+    path {
+      latitude
+      longitude
+    }
+    nextStopDistanceMeters
+    nextStopDurationSeconds
+    arrivalDurationSeconds
   }
 }

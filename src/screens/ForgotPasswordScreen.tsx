@@ -10,6 +10,7 @@ import {
   Pressable,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import AuthBackdrop from '../components/AuthBackdrop';
 import * as Haptics from 'expo-haptics';
 import { colors, radius, spacing, fonts, shadows } from '../theme';
 import { Button } from '../components/ui';
@@ -181,15 +182,8 @@ export default function ForgotPasswordScreen({ navigation }: Props) {
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <AuthBackdrop />
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {/* Gradient hero */}
-        <LinearGradient
-          colors={[colors.secondary, colors.secondaryDark, '#000D2B']}
-          style={styles.heroGradient}
-        >
-          <View style={styles.decorCircle1} />
-          <View style={styles.decorCircle2} />
-        </LinearGradient>
 
         {/* Titre centré */}
         <Animated.View style={[styles.titleArea, { opacity: cardOpacity }]}>
@@ -308,7 +302,7 @@ export default function ForgotPasswordScreen({ navigation }: Props) {
                     secureTextEntry={!showPassword}
                     autoComplete="new-password"
                   />
-                  <Pressable style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)} hitSlop={8}>
+                  <Pressable style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)} hitSlop={8} accessibilityRole="button" accessibilityLabel={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}>
                     <Ionicons
                       name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                       size={20}
@@ -365,7 +359,7 @@ export default function ForgotPasswordScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.background },
+  flex: { flex: 1, backgroundColor: colors.secondaryDark },
   container: {
     flexGrow: 1,
     paddingHorizontal: spacing.lg,
@@ -449,7 +443,8 @@ const styles = StyleSheet.create({
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 2,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
     borderRadius: radius.md,
     backgroundColor: colors.primaryLight,
     paddingHorizontal: spacing.sm,

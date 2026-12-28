@@ -14,9 +14,16 @@ import { FavoritesProvider } from './src/lib/favorites';
 import { NotificationsProvider } from './src/lib/notifications';
 import RootNavigator from './src/navigation/RootNavigator';
 import SplashPlaceholder from './src/components/SplashPlaceholder';
+import ErrorBoundary from './src/components/ErrorBoundary';
 import type { RootStackParamList } from './src/navigation/types';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/** Écrans à fond clair : texte de barre d'état sombre. Partout ailleurs (bandeaux bleu marine, photos) : clair. */
+const LIGHT_BACKGROUND_ROUTES = new Set(['Home', 'NearbyMap']);
+function statusBarStyleFor(route: string | null): 'dark' | 'light' {
+  return route != null && LIGHT_BACKGROUND_ROUTES.has(route) ? 'dark' : 'light';
+}
 
 export default function App() {
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
@@ -52,20 +59,22 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <ApolloProvider client={apolloClient}>
-        <AuthProvider>
-          <CartProvider>
-            <FavoritesProvider>
-              <NotificationsProvider>
-                <NavigationContainer ref={navigationRef} onReady={syncRoute} onStateChange={syncRoute}>
-                  <StatusBar style="dark" />
-                  <RootNavigator navigationRef={navigationRef} routeName={routeName} />
-                </NavigationContainer>
-              </NotificationsProvider>
-            </FavoritesProvider>
-          </CartProvider>
-        </AuthProvider>
-      </ApolloProvider>
+      <ErrorBoundary>
+        <ApolloProvider client={apolloClient}>
+          <AuthProvider>
+            <CartProvider>
+              <FavoritesProvider>
+                <NotificationsProvider>
+                  <NavigationContainer ref={navigationRef} onReady={syncRoute} onStateChange={syncRoute}>
+                    <StatusBar style={statusBarStyleFor(routeName)} animated />
+                    <RootNavigator navigationRef={navigationRef} routeName={routeName} />
+                  </NavigationContainer>
+                </NotificationsProvider>
+              </FavoritesProvider>
+            </CartProvider>
+          </AuthProvider>
+        </ApolloProvider>
+      </ErrorBoundary>
     </SafeAreaProvider>
   );
 }

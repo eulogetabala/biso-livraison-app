@@ -104,7 +104,7 @@ export default function NotificationsScreen({ navigation }: Props) {
               <SkeletonBlock width="100%" height={76} />
             </View>
           ) : (
-            <EmptyState title="Aucune notification" subtitle="Vos alertes de commande apparaîtront ici." />
+            <EmptyState title="Aucune notification" subtitle="Vos alertes de commande apparaîtront ici." icon="notifications-outline" />
           )
         }
         renderItem={({ item }) => (
@@ -131,7 +131,7 @@ export default function NotificationsScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.page },
   hero: { paddingBottom: spacing.xl, borderBottomLeftRadius: radius.xl, borderBottomRightRadius: radius.xl, alignItems: 'center', justifyContent: 'center' },
   heroTitle: { color: '#fff', fontFamily: fonts.titleBold, fontSize: 20 },
   listContent: { padding: spacing.lg, paddingBottom: 140, gap: spacing.sm },

@@ -18,11 +18,22 @@ import { Ionicons } from '@expo/vector-icons';
 import PhoneInput from '../components/PhoneInput';
 import { AppTextInput } from '../components/AppTextInput';
 import FloatingBackButton from '../components/FloatingBackButton';
-import { useUpdateProfileMutation } from '../graphql/operations';
+import {
+  useRequestOtpMutation,
+  useUpdateProfileMutation,
+  useVerifyPhoneMutation,
+} from '../graphql/operations';
+import { getGraphqlErrorMessage } from '../lib/graphql-errors';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EditProfile'>;
+
+/** Compare deux numéros congolais quel que soit le format (06…, +24206…, +2426…). */
+function samePhone(a: string, b: string): boolean {
+  const core = (p: string) => p.replace(/\D/g, '').replace(/^242/, '').replace(/^0/, '');
+  return core(a) === core(b);
+}
 
 export default function EditProfileScreen({ navigation }: Props) {
   const { user, setUser } = useAuth();
@@ -34,6 +45,11 @@ export default function EditProfileScreen({ navigation }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [updateProfile] = useUpdateProfileMutation();
+  const [requestOtp] = useRequestOtpMutation();
+  const [verifyPhone] = useVerifyPhoneMutation();
+  // Changement de numéro : le serveur exige la preuve OTP du NOUVEAU numéro.
+  const [pendingPhone, setPendingPhone] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
 
   const cardScale = useRef(new Animated.Value(0.94)).current;
   const cardOpacity = useRef(new Animated.Value(0)).current;
@@ -58,6 +74,23 @@ export default function EditProfileScreen({ navigation }: Props) {
   const makeBorder = (anim: Animated.Value) =>
     anim.interpolate({ inputRange: [0, 1], outputRange: ['transparent', colors.primary] });
 
+  const saveProfile = async (fullPhone: string, phoneVerificationToken?: string) => {
+    const { data } = await updateProfile({
+      variables: {
+        input: {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          phone: fullPhone,
+          ...(phoneVerificationToken ? { phoneVerificationToken } : {}),
+        },
+      },
+    });
+    if (!data?.updateProfile) throw new Error('Réponse invalide');
+    await setUser(data.updateProfile as any);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    navigation.goBack();
+  };
+
   const handleSave = async () => {
     setError(null);
     if (!firstName.trim() || !lastName.trim() || !phone.trim()) {
@@ -68,22 +101,40 @@ export default function EditProfileScreen({ navigation }: Props) {
     setSaving(true);
     try {
       const fullPhone = `${countryCode}${phone}`.replace(/\s+/g, '');
-      const { data } = await updateProfile({
-        variables: {
-          input: {
-            firstName: firstName.trim(),
-            lastName: lastName.trim(),
-            phone: fullPhone,
-          },
-        },
-      });
-      if (!data?.updateProfile) throw new Error('Réponse invalide');
-      await setUser(data.updateProfile as any);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      navigation.goBack();
+      if (user?.phone && !samePhone(fullPhone, user.phone)) {
+        // Nouveau numéro : on envoie un code et on attend sa saisie.
+        await requestOtp({ variables: { input: { phone: fullPhone } } });
+        setPendingPhone(fullPhone);
+        setOtpCode('');
+        return;
+      }
+      await saveProfile(fullPhone);
     } catch (e) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      setError(e instanceof Error ? e.message : 'Impossible de modifier vos informations.');
+      setError(getGraphqlErrorMessage(e, 'Impossible de modifier vos informations.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmPhone = async () => {
+    if (!pendingPhone) return;
+    setError(null);
+    if (!/^\d{6}$/.test(otpCode)) {
+      setError('Saisissez le code à 6 chiffres reçu par SMS.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const { data } = await verifyPhone({
+        variables: { input: { phone: pendingPhone, code: otpCode } },
+      });
+      const token = data?.verifyPhone.verificationToken;
+      if (!token) throw new Error('Code invalide.');
+      await saveProfile(pendingPhone, token);
+    } catch (e) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      setError(getGraphqlErrorMessage(e, 'Code invalide. Réessayez.'));
     } finally {
       setSaving(false);
     }
@@ -180,7 +231,44 @@ export default function EditProfileScreen({ navigation }: Props) {
             </View>
           ) : null}
 
-          <Button title="Enregistrer" onPress={handleSave} loading={saving} style={styles.submit} />
+          {pendingPhone ? (
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Code reçu au {pendingPhone}</Text>
+              <View style={styles.inputWrapper}>
+                <View style={styles.inputIconCircle}>
+                  <Ionicons name="keypad-outline" size={14} color={colors.primary} />
+                </View>
+                <AppTextInput
+                  style={styles.input}
+                  value={otpCode}
+                  onChangeText={(t) => setOtpCode(t.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="123456"
+                  keyboardType="number-pad"
+                  textContentType="oneTimeCode"
+                  autoComplete="sms-otp"
+                  maxLength={6}
+                  accessibilityLabel="Code de vérification reçu par SMS"
+                />
+              </View>
+              <Pressable
+                onPress={() => {
+                  setPendingPhone(null);
+                  setError(null);
+                }}
+                accessibilityRole="button"
+                hitSlop={8}
+              >
+                <Text style={styles.changeNumber}>Annuler le changement de numéro</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          <Button
+            title={pendingPhone ? 'Confirmer le nouveau numéro' : 'Enregistrer'}
+            onPress={pendingPhone ? handleConfirmPhone : handleSave}
+            loading={saving}
+            style={styles.submit}
+          />
 
           <View style={styles.trustRow}>
             <Ionicons name="shield-checkmark" size={14} color={colors.success} />
@@ -193,7 +281,14 @@ export default function EditProfileScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.background },
+  flex: { flex: 1, backgroundColor: colors.page },
+  changeNumber: {
+    marginTop: spacing.sm,
+    fontFamily: fonts.bodyMedium,
+    fontSize: 13,
+    color: colors.primary,
+    textAlign: 'right',
+  },
   container: {
     flexGrow: 1,
     paddingHorizontal: spacing.lg,

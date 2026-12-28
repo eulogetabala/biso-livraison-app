@@ -105,7 +105,7 @@ function Metric({ icon, label, value }: { icon: any; label: string; value: strin
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background, paddingBottom: TAB_BAR_OFFSET },
+  container: { flex: 1, backgroundColor: colors.page, paddingBottom: TAB_BAR_OFFSET },
   hero: {
     alignItems: 'center',
     paddingHorizontal: spacing.xl,
